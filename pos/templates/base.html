@@ -1,0 +1,247 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <title>{% block title %}Home{% endblock %} | {{ application_title }}</title>
+  <link rel="apple-touch-icon" sizes="144x144" href="{% static 'assets/apple-touch-icon.png' %}">
+  <link rel="shortcut icon" href="{% static 'assets/favicon.ico' %}">
+  <meta name="theme-color" content="#3063A0">
+  <link href="https://fonts.googleapis.com/css?family=Fira+Sans:400,500,600" rel="stylesheet">
+  <!-- plugins -->
+  <link rel="stylesheet" href="{% static 'assets/vendor/open-iconic/css/open-iconic-bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{% static 'assets/vendor/fontawesome/css/all.css' %}">
+  <link rel="stylesheet" href="{% static 'assets/vendor/flatpickr/flatpickr.min.css' %}">
+  <link rel="stylesheet" href="{% static 'assets/vendor/select2/css/select2.min.css' %}">
+  <!-- theme -->
+  <link rel="stylesheet" href="{% static 'assets/stylesheets/theme.min.css' %}" data-skin="default">
+  <link rel="stylesheet" href="{% static 'assets/stylesheets/theme-dark.min.css' %}" data-skin="dark">
+  <link rel="stylesheet" href="{% static 'assets/stylesheets/custom.css' %}">
+  <script>
+    var skin = localStorage.getItem('skin') || 'default';
+    var unusedLink = document.querySelector('link[data-skin]:not([data-skin="' + skin + '"])');
+    unusedLink.setAttribute('rel', '');
+    unusedLink.setAttribute('disabled', true);
+  </script>
+  <style>
+    /* select2 inside the Looper theme */
+    .select2-container .select2-selection--single { height: calc(1.5em + .75rem + 2px); border-color: #c6c9d5; }
+    .select2-container--default .select2-selection--single .select2-selection__rendered { line-height: calc(1.5em + .75rem); }
+    .select2-container--default .select2-selection--single .select2-selection__arrow { height: calc(1.5em + .75rem); }
+    .select2-container { width: 100% !important; }
+    .table td, .table th { vertical-align: middle; }
+  </style>
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+<div class="app">
+  <!-- ===================== HEADER ===================== -->
+  <header class="app-header app-header-dark">
+    <div class="top-bar">
+      <div class="top-bar-brand">
+        <a href="{% url 'dashboard' %}" class="text-white font-weight-bold" style="font-size:1.25rem;letter-spacing:.5px">
+          <i class="fas fa-cash-register text-warning mr-1"></i> {{ application_short_title }}
+        </a>
+      </div>
+      <div class="top-bar-list">
+        <div class="top-bar-item px-2 d-md-none d-lg-none d-xl-none">
+          <button class="hamburger hamburger-squeeze" type="button" data-toggle="aside" aria-label="toggle menu">
+            <span class="hamburger-box"><span class="hamburger-inner"></span></span>
+          </button>
+        </div>
+        <div class="top-bar-item top-bar-item-full"></div>
+        <div class="top-bar-item top-bar-item-right px-0 d-none d-sm-flex">
+          <div class="dropdown d-flex">
+            <button class="btn-account d-none d-md-flex" type="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+              <span class="user-avatar user-avatar-md"><img src="{% static 'assets/images/avatars/profile.jpg' %}" alt=""></span>
+              <span class="account-summary pr-lg-4 d-none d-lg-block">
+                <span class="account-name">{{ user_full_name }}</span>
+                <span class="account-description">{{ user_role }}</span>
+              </span>
+            </button>
+            <div class="dropdown-menu">
+              <div class="dropdown-arrow ml-3"></div>
+              <h6 class="dropdown-header d-none d-md-block d-lg-none">{{ user_full_name }}</h6>
+              {% if user.has_usable_password %}<a class="dropdown-item" href="{% url 'password_change' %}"><span class="dropdown-icon oi oi-key"></span> Change password</a>
+              {% else %}<span class="dropdown-item-text small text-muted">Password: change it in the ERP</span>{% endif %}
+              {% if user.is_staff %}<a class="dropdown-item" href="/admin/"><span class="dropdown-icon oi oi-cog"></span> Administration</a>{% endif %}
+              <div class="dropdown-divider"></div>
+              <form method="post" action="{% url 'logout' %}" class="m-0">{% csrf_token %}
+                <button type="submit" class="dropdown-item"><span class="dropdown-icon oi oi-account-logout"></span> Logout</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================== SIDE MENU ===================== -->
+  {% with url_name=request.resolver_match.url_name %}
+  <aside class="app-aside app-aside-expand-md app-aside-light">
+    <div class="aside-content">
+      <header class="aside-header d-block d-md-none">
+        <button class="btn-account" type="button" data-toggle="collapse" data-target="#dropdown-aside">
+          <span class="user-avatar user-avatar-lg"><img src="{% static 'assets/images/avatars/profile.jpg' %}" alt=""></span>
+          <span class="account-icon"><span class="fa fa-caret-down fa-lg"></span></span>
+          <span class="account-summary"><span class="account-name">{{ user_full_name }}</span><span class="account-description">{{ user_role }}</span></span>
+        </button>
+        <div id="dropdown-aside" class="dropdown-aside collapse">
+          <div class="pb-3">
+            <a class="dropdown-item" href="{% url 'password_change' %}"><span class="dropdown-icon oi oi-key"></span> Change password</a>
+            <form method="post" action="{% url 'logout' %}" class="m-0">{% csrf_token %}
+              <button type="submit" class="dropdown-item"><span class="dropdown-icon oi oi-account-logout"></span> Logout</button>
+            </form>
+          </div>
+        </div>
+      </header>
+
+      <div class="aside-menu overflow-hidden">
+        <nav id="stacked-menu" class="stacked-menu">
+          <ul class="menu">
+            <li class="menu-item {% if url_name == 'dashboard' %}has-active{% endif %}">
+              <a href="{% url 'dashboard' %}" class="menu-link"><span class="menu-icon fas fa-home"></span> <span class="menu-text">Dashboard</span></a>
+            </li>
+            {# The POS menu - edit pos_web/menu.py to change it #}
+            {% include "_menu_items.html" with items=erp_menu %}
+            <li class="menu-header">Administration</li>
+            {# Users and settings - pos_web/menu.py ADMINISTRATION #}
+            {% include "_menu_items.html" with items=erp_admin_menu %}
+            {% if user.is_staff %}
+            <li class="menu-item has-child">
+              <a href="#" class="menu-link"><span class="menu-icon oi oi-wrench"></span> <span class="menu-text">Users &amp; Access</span></a>
+              <ul class="menu">
+                {# users and roles: Administration > Users (Users by Employee, Roles & Rights) #}
+                <li class="menu-item"><a href="/admin/" class="menu-link">All tables (admin)</a></li>
+              </ul>
+            </li>
+            {% endif %}
+            <li class="menu-item">
+              <form method="post" action="{% url 'logout' %}" class="m-0">{% csrf_token %}
+                <button type="submit" class="menu-link btn btn-link text-left w-100" style="text-decoration:none"><span class="menu-icon fas fa-sign-out-alt"></span> <span class="menu-text">Exit</span></button>
+              </form>
+            </li>
+          </ul>
+        </nav>
+      </div>
+      <footer class="aside-footer border-top p-3">
+        <button class="btn btn-light btn-block text-primary" data-toggle="skin">Night mode <i class="fas fa-moon ml-1"></i></button>
+      </footer>
+    </div>
+  </aside>
+  {% endwith %}
+
+  <!-- ===================== MAIN ===================== -->
+  <main class="app-main">
+    <div class="wrapper">
+      <div class="page">
+        <div class="page-inner">
+          {% if erp_trail %}
+          {# "You are here": the menu path of this page (pos_web/context_processors.py) #}
+          <nav class="erp-trail" aria-label="You are here">
+            <i class="fas fa-map-marker-alt"></i> You are here:
+            {% for label in erp_trail %}<span{% if forloop.last %} class="cur" aria-current="page"{% endif %}>{{ label }}</span>{% if not forloop.last %} <i class="fas fa-angle-right sep"></i> {% endif %}{% endfor %}
+          </nav>
+          {% endif %}
+          {% for m in messages %}
+            <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show">
+              <button type="button" class="close" data-dismiss="alert">&times;</button>{{ m }}
+            </div>
+          {% endfor %}
+          {% block content %}{% endblock %}
+        </div>
+      </div>
+    </div>
+    <footer class="app-footer">
+      <div class="copyright">{{ company_name }} &copy; {% now "Y" %} &middot; {{ application_title }}</div>
+    </footer>
+  </main>
+</div>
+
+<script src="{% static 'assets/vendor/jquery/jquery.min.js' %}"></script>
+<script src="{% static 'assets/vendor/bootstrap/js/popper.min.js' %}"></script>
+<script src="{% static 'assets/vendor/bootstrap/js/bootstrap.min.js' %}"></script>
+<script src="{% static 'assets/vendor/pace/pace.min.js' %}"></script>
+<script src="{% static 'assets/vendor/stacked-menu/stacked-menu.min.js' %}"></script>
+<script src="{% static 'assets/vendor/perfect-scrollbar/perfect-scrollbar.min.js' %}"></script>
+<script src="{% static 'assets/vendor/flatpickr/flatpickr.min.js' %}"></script>
+<script src="{% static 'assets/vendor/select2/js/select2.min.js' %}"></script>
+<script src="{% static 'assets/javascript/theme.min.js' %}"></script>
+<style>
+  .erp-trail { font-size: 12.5px; color: #52606D; background: #fff; border: 1px solid #E1E5EA; border-left: 4px solid #2457C5;
+               border-radius: 4px; padding: .4rem .75rem; margin-bottom: .75rem; }
+  .erp-trail .sep { color: #9AA5B1; margin: 0 .25rem; font-size: 11px; }
+  .erp-trail .cur { color: #1B3F8F; font-weight: 700; }
+  /* the menu item of this page: clearly marked */
+  .stacked-menu .menu-item.has-active:not(.has-child) > .menu-link { background: #E8EEFB; color: #1B3F8F !important;
+       font-weight: 700; border-left: 4px solid #2457C5; }
+  /* menu click: a bar while the next page loads, and no second click */
+  #erp-loading { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: #2457C5; z-index: 2000; transition: width 8s ease-out; }
+  #erp-loading.go { width: 90%; }
+</style>
+<div id="erp-loading" aria-hidden="true"></div>
+<script>
+  $(function () {
+    // keep the page's menu item in view in the sidebar
+    var cur = document.querySelector('.stacked-menu .menu-item.has-active:not(.has-child) > .menu-link');
+    if (cur) setTimeout(function () { cur.scrollIntoView({ block: 'center' }); }, 300);
+    // a menu link: show the loading bar, ignore more clicks until the page comes
+    var going = false;
+    $('.stacked-menu').on('click', 'a.menu-link[href]:not([href="#"])', function (e) {
+      if (e.ctrlKey || e.shiftKey || e.metaKey || e.button === 1) return;
+      if (going) { e.preventDefault(); return; }
+      going = true; $('#erp-loading').addClass('go');
+    });
+    $(window).on('pageshow', function () { going = false; $('#erp-loading').removeClass('go'); });
+  });
+  // Searchable dropdowns (replaces Oracle Forms LOVs) for any <select data-lov>
+  function initLov(scope) {
+    $(scope || document).find('select[data-lov]').each(function () {
+      if (!$(this).hasClass('select2-hidden-accessible')) $(this).select2({ width: '100%' });
+    });
+  }
+  $(function () { initLov(); });
+
+  // Item lists that follow a group (select[data-parent]): first pick the group, then only its items are offered.
+  // Options carry data-group; the group field is the select .f-<data-parent> in the same row (or form).
+  function lovScope(el) { var r = $(el).closest('tr'); return r.length ? r : $(el).closest('form'); }
+  function followGroup(item) {
+    var $i = $(item), scope = lovScope(item), g = scope.find('select.f-' + $i.data('parent')).first();
+    if (!g.length) return;
+    if (!$i.data('allopts')) $i.data('allopts', $i.find('option').clone());
+    var gv = g.val() || '', cur = $i.val() || '';
+    // items of the chosen group; items that have no group yet stay in the list too (so the list is never empty
+    // because an item was saved without its group - set it in Administration > Master Data)
+    var keep = $i.data('allopts').filter(function () {
+      var og = $(this).attr('data-group');
+      return !this.value || !gv || og === gv || !og;
+    }).clone();
+    $i.empty().append(keep);
+    if (cur && keep.filter(function () { return this.value === cur; }).length) $i.val(cur);
+    else $i.val('');
+    $i.trigger('change.select2');
+  }
+  function initGroups(scope) {
+    $(scope || document).find('select[data-parent]').each(function () { followGroup(this); });
+  }
+  $(document).on('change', 'select', function () {
+    var name = (this.className.match(/\bf-([\w]+)/) || [])[1];
+    if (!name) return;
+    var scope = lovScope(this), sel = this;
+    // a group changed: refresh its item lists
+    scope.find('select[data-parent="' + name + '"]').each(function () { followGroup(this); });
+    // an item picked while its group is empty: fill the group from the item
+    if (this.hasAttribute('data-parent') && this.value) {
+      var g = scope.find('select.f-' + $(this).data('parent')).first(),
+          og = $($(this).data('allopts') || $(this).find('option')).filter(function () { return this.value === sel.value; }).attr('data-group');
+      if (g.length && !g.val() && og) { g.val(og).trigger('change.select2'); followGroup(this); $(this).val(sel.value).trigger('change.select2'); }
+    }
+  });
+  $(function () { initGroups(); });
+  // new detail lines (Add line) are initialised through initLov
+  var _initLov = initLov;
+  initLov = function (scope) { _initLov(scope); initGroups(scope); };
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

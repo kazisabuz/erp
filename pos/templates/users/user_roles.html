@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}User {{ u.username }}{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}{% endblock %}
+{% block content %}
+<form method="post" class="hx">
+  {% csrf_token %}
+  <header class="hx-head">
+    <div class="hx-ttl"><h1 class="hx-title">User {{ u.username }}</h1>
+      <div class="hx-crumb"><a href="{% url 'users' %}">Users</a> › {{ emp|default:u.get_full_name }}</div></div>
+    <div class="hx-actions"><a href="{% url 'users' %}" class="btn btn-light">Back</a>
+      <button class="btn btn-primary"><i class="fas fa-check mr-1"></i>Save</button></div>
+  </header>
+  <div class="hx-body">
+    <section class="hx-panel" style="flex:999 1 420px">
+      <div class="hx-ph"><h2>POS roles</h2></div>
+      <div class="hx-pb">
+        {% for g in groups %}<div class="custom-control custom-checkbox mb-1">
+          <input type="checkbox" class="custom-control-input" id="g{{ g.pk }}" name="groups" value="{{ g.pk }}"{% if g.pk in mine %} checked{% endif %}>
+          <label class="custom-control-label" for="g{{ g.pk }}">{{ g.name }}</label></div>
+        {% empty %}<p class="hx-muted mb-0">No roles yet: make them in <a href="{% url 'rights_roles' %}">Roles &amp; Rights</a>.</p>{% endfor %}
+      </div>
+    </section>
+    <aside class="hx-side">
+      <section class="hx-panel">
+        <div class="hx-ph"><h2>Access</h2></div>
+        <div class="hx-pb" style="font-size:12.5px;line-height:1.55">
+          <div class="custom-control custom-checkbox mb-2"><input type="checkbox" class="custom-control-input" id="is_active" name="is_active" value="1"{% if u.is_active %} checked{% endif %}>
+            <label class="custom-control-label" for="is_active">May use the POS</label></div>
+          {% if erp %}Login and password come from the ERP. A user blocked in the ERP is blocked here too (within 10 minutes).
+            {% if u.is_superuser %}<br><b>Superuser in the ERP</b>: all POS rights.{% endif %}
+          {% else %}A POS-only user (made with createsuperuser): logs in with its own POS password.{% endif %}
+        </div>
+      </section>
+    </aside>
+  </div>
+</form>
+{% endblock %}

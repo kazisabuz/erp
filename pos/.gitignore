@@ -1,0 +1,14 @@
+.env
+__pycache__/
+*.pyc
+venv/
+.venv/
+staticfiles/
+*.dmp
+*.dump
+*.backup
+*.bak
+*.zip
+*.7z
+*.rar
+oracle_source/

@@ -1,0 +1,6 @@
+Django>=5.2,<6.0
+psycopg[binary]>=3.1       # PostgreSQL driver
+python-dotenv>=1.0
+oracledb>=2.0              # only for copying data from the old Oracle POS (one time)
+waitress>=3.0              # Windows web server
+whitenoise>=6.6            # serves the static files when DEBUG is off

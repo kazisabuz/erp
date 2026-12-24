@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}{% endblock %}
+{% block content %}
+<div class="hx">
+  <header class="hx-head"><div class="hx-ttl"><h1 class="hx-title">{{ title }}{% if page %} <span class="hx-pill">{{ page.paginator.count }}</span>{% endif %}</h1>
+    <div class="hx-crumb">Read only: change them in the ERP ({% if kind == "employees" %}HRM › Employee Information{% else %}Master Data › Supplier{% endif %})</div></div></header>
+  <section class="hx-card" style="overflow:hidden">
+    <form method="get" class="hx-filter" role="search">
+      <div class="hx-f" style="max-width:420px;flex:1 1 300px"><label for="q">Search</label>
+        <input type="search" id="q" name="q" value="{{ q }}" class="form-control" placeholder="{% if kind == 'employees' %}Name, Employee ID, card no, phone{% else %}Name, phone, contact person, email{% endif %}"></div>
+      {% if kind == "employees" %}<div class="custom-control custom-checkbox mb-1"><input type="checkbox" class="custom-control-input" id="all" name="all" value="1"{% if all %} checked{% endif %}>
+        <label class="custom-control-label" for="all">Also inactive</label></div>{% endif %}
+      <button class="btn btn-soft">Search</button>
+    </form>
+    {% if page %}
+    <div class="table-responsive" style="border-top:1px solid var(--hx-line)">
+      <table class="table hx-table">
+        {% if kind == "employees" %}
+        <thead><tr><th>Employee ID</th><th>Name</th><th>Card No</th><th>Designation</th><th>Phone</th><th>Joined</th><th>Status</th></tr></thead>
+        <tbody>{% for r in rows %}<tr><td><b>{{ r.e.emp_display_id|default:"–" }}</b></td><td>{{ r.e.ename }}</td><td>{{ r.e.barcode_no }}</td>
+          <td>{{ r.desig }}</td><td>{{ r.e.phone1 }}</td><td>{{ r.e.join_date|date:"d-m-Y" }}</td>
+          <td>{% if r.e.active == "Y" %}<span class="hx-pill ok">Active</span>{% else %}<span class="hx-pill bad">Inactive</span>{% endif %}</td></tr>
+        {% empty %}<tr><td colspan="7" class="hx-empty"><i class="fas fa-inbox"></i>Nothing found.</td></tr>{% endfor %}</tbody>
+        {% else %}
+        <thead><tr><th>No</th><th>Supplier</th><th>Phone</th><th>Contact person</th><th>Mobile</th><th>Email</th><th>Country</th></tr></thead>
+        <tbody>{% for r in rows %}<tr><td>{{ r.s.st_supplier_id }}</td><td><b>{{ r.s.supp_name }}</b><div class="hx-muted">{{ r.s.supp_address }}</div></td>
+          <td>{{ r.s.supp_phone }}</td><td>{{ r.s.key_person }}</td><td>{{ r.s.key_per_mob }}</td><td>{{ r.s.supp_email }}</td><td>{{ r.s.country }}</td></tr>
+        {% empty %}<tr><td colspan="7" class="hx-empty"><i class="fas fa-inbox"></i>Nothing found.</td></tr>{% endfor %}</tbody>
+        {% endif %}
+      </table>
+    </div>
+    {% if page.paginator.num_pages > 1 %}
+    <div class="hx-foot"><span>{{ page.paginator.count }} records</span><div class="hx-pages">
+      {% if page.has_previous %}<a href="?q={{ q|urlencode }}&amp;all={{ all }}&amp;page={{ page.previous_page_number }}">‹ Prev</a>{% endif %}
+      <span class="cur">{{ page.number }}</span><span>of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?q={{ q|urlencode }}&amp;all={{ all }}&amp;page={{ page.next_page_number }}">Next ›</a>{% endif %}
+    </div></div>
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
