@@ -155,12 +155,20 @@ def screen_edit(request, key, pk=None):
                 ok = False
         if ok:
             warnings = s.warn(form, dict((c.prefix, fs) for c, fs in sets), obj) if s.warn else []
-            obj = _save_master(s, form, sets, is_new, parent_value, request)
-            for w in warnings or []:
-                messages.warning(request, w)
-            shown = s.badge or s.key_field
-            messages.success(request, f"{s.title}: saved{(' ' + _show(getattr(obj, shown))) if shown else ''}.")
-            return redirect("engine:screen_edit", key=key, pk=obj.pk)
+            try:
+                saved = _save_master(s, form, sets, is_new, parent_value, request)
+            except ValueError as e:        # e.g. the accounts posting refused it: nothing was saved
+                form.add_error(None, str(e))
+                saved = None
+                if is_new:
+                    form.instance.pk = None
+            if saved is not None:
+                obj = saved
+                for w in warnings or []:
+                    messages.warning(request, w)
+                shown = s.badge or s.key_field
+                messages.success(request, f"{s.title}: saved{(' ' + _show(getattr(obj, shown))) if shown else ''}.")
+                return redirect("engine:screen_edit", key=key, pk=obj.pk)
 
     blocks = _blocks(sets)                   # hidden line fields (Oracle items not on a canvas) get no column
     if True:                                   # every screen: the compact panel look (engine/screen_form.html)
@@ -174,7 +182,9 @@ def screen_edit(request, key, pk=None):
             "mcalc": [(k, v[0], v[1]) for k, v in s.calc.items()],
             "fill_fields": list(s.fill.keys()),
             "has_errors": bool(form.errors) or any(fs.total_error_count() for _, fs in sets),
-            "parent_value": parent_value, "parent_info": _parent_info(s, obj, parent_value)})
+            "parent_value": parent_value, "parent_info": _parent_info(s, obj, parent_value),
+            "links": [{"label": l[0], "icon": l[1], "url": l[2](obj), "new": l[3] if len(l) > 3 else True}
+                      for l in s.links] if obj else []})
 
 @transaction.atomic
 def _save_master(s, form, sets, is_new, parent_value, request):
@@ -275,6 +285,9 @@ def screen_delete(request, key, pk):
     except (ProtectedError, IntegrityError):
         messages.error(request, f"{s.title}: cannot delete, this record is used in other records.")
         return redirect("engine:screen_edit", key=key, pk=pk)
+    except ValueError as e:
+        messages.error(request, f"{s.title}: not deleted - {e}")
+        return redirect("engine:screen_edit", key=key, pk=pk)
     parent = _parent_info(s, obj)
     messages.success(request, f"{s.title}: deleted.")
     if parent and parent["url"]:
@@ -292,6 +305,35 @@ def _delete_master(s, obj):
     if s.after_delete:
         s.after_delete(obj)
     obj.delete()
+
+
+@login_required
+def screen_line_fill(request, key, prefix, field):
+    """Value picked on a detail line -> other values of that line (Child.fill)."""
+    s = _screen(key)
+    child = next((c for c in s.children if c.prefix == prefix), None)
+    fn = child.fill.get(field) if child else None
+    if not fn:
+        raise Http404
+    try:
+        out = fn(request.GET.get("v", "").strip(), request) or {}
+    except Exception as e:
+        out = {"error": str(e)}
+    return JsonResponse(out, json_dumps_params={"default": str})
+
+
+@login_required
+def screen_scan(request, key, prefix):
+    """Barcode scanned above a detail block -> the line to add (Child.scan)."""
+    s = _screen(key)
+    child = next((c for c in s.children if c.prefix == prefix), None)
+    if not child or not child.scan:
+        raise Http404
+    try:
+        out = child.scan(request.GET.get("v", "").strip(), request) or {"error": "Not found"}
+    except Exception as e:
+        out = {"error": str(e)}
+    return JsonResponse(out, json_dumps_params={"default": str})
 
 
 @login_required
@@ -571,7 +613,8 @@ def _blocks(sets):
         shown = [n for n in c.fields if n not in c.hide]
         blocks.append({"c": c, "fs": fs, "rows": rows, "labels": [fs.empty_form[n].label for n in shown],
                        "calc": [(k, v[0], v[1]) for k, v in c.calc.items()],
-                       "foot": _foot(shown, c.calc, [t for t in c.totals if t not in c.hide])})
+                       "foot": _foot(shown, c.calc, [t for t in c.totals if t not in c.hide]),
+                       "linefill": ",".join(c.fill.keys()), "scan": bool(c.scan)})
     return blocks
 
 

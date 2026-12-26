@@ -2,47 +2,187 @@
 "coming soon" page with the Oracle form name). The Oracle POS menu is added here when its forms are converted.
 Every item gets a right key (core/rights.py) for Roles & Rights."""
 
-# ---- the POS (filled from the Oracle POS forms)
-POS = [
-    ("Sales", [
-        ("Sale (POS screen)", None, ""),
-        ("Sales Return", None, ""),
+# ---- the POS: the Oracle POS menu (MENU.mmb: Entry Forms, Report); its Setup Forms are in Administration > Setup
+def _s(key):
+    return f"url:engine:screen_list|{key}"
+
+
+def _r(key):
+    return f"url:pos:report|{key}"
+
+
+# ---- the menu by work: Sales -> Purchase -> Inventory -> Cash -> Accounts -> HR & Payroll.
+# Moving an item does not change its right key (the key comes from its page), so Roles & Rights stay as they are.
+
+SALES = [
+    ("POS Sale (scan & sell)", "url:pos:quick_sale", ""),
+    ("Sales Invoices (list & print)", "url:pos:sales_list", ""),
+    ("Cash Sale", _s("pos_cash_sale"), "FRM_SALSE_INFO"),
+    ("EMI Sale", [
+        ("Application Form", _s("pos_application"), "FRM_APP_INFO"),
+        ("EMI Sale", _s("pos_emi_sale"), "FRM_SALSE_INFO_EMI"),
+        ("EMI Setup (installment plan)", _s("pos_emi_setup"), "FRM_EMI_INFO"),
     ], ""),
-    ("Purchase", [
-        ("Purchase Entry", None, ""),
+    ("Sales Return", _s("pos_return"), "FRM_RETURN_INFO"),
+    ("Customers", [
+        ("Customer List / Edit", "url:engine:screen_list|pos_client", "FRM_CLIENT_INFO_EDIT"),
+        ("Payment Receive (EMI / due)", _s("pos_emi_receive"), "FRM_INSTRCV_INFO"),
+        ("Customer Deposit", _s("pos_deposit"), "FRM_DEP_INFO"),
     ], ""),
-    ("Setup", [
-        ("Items", None, ""),
-    ], ""),
-    ("Reports", [
-        ("Daily Sales", None, ""),
+    ("Sales Reports", [
+        ("Product Sales Report", _r("product_sales"), "RPT_SALES"),
+        ("Product Return Report", _r("product_return"), "RPT_RETURN"),
+        ("Products Application Report", _r("product_application"), "RPT_APPLICATION"),
+        ("Customer Account Statement", _r("customer_statement"), ""),
+        ("Customer Pass Book", _r("pass_book"), "RPT_CUST_PASBOOK"),
+        ("Customer Installment Report", _r("customer_installment"), "RPT_INST_RCV"),
+        ("Installment Due Report", _r("installment_due"), "RPT_INST_DUE"),
+        ("Customer Deposit Report", _r("customer_deposit"), "RPT_DEPOSIT"),
+        ("Customer Account Report", _r("customer_account"), "RPT_CUST_REG"),
+        ("Clients Report", _r("clients"), "RPT_CLIENTS"),
     ], ""),
 ]
 
+PURCHASE = [
+    ("Product Purchase", _s("pos_purchase"), "FRM_PURCHASE_INFO"),
+    ("Purchase Return", _s("pos_purchase_return"), ""),
+    ("Supplier Bill Payment", "url:engine:screen_new|pos_transaction?type=BIL", "FRM_TRAN_INFO"),
+    ("Purchase Reports", [
+        ("Product Purchase Report", _r("product_purchase"), "RPT_PURCHASE"),
+        ("Purchase Return Report", _r("purchase_return"), ""),
+        ("Supplier Account Statement", _r("supplier_statement"), ""),
+    ], ""),
+]
+
+INVENTORY = [
+    ("Product Stock Report", _r("product_stock"), "RPT_PRODUCT_STOCK"),
+    ("Product Damage", _s("pos_damage"), "FRM_DAMAGE_INFO"),
+    ("Stock Transfer (to another branch)", _s("pos_transfer"), ""),
+    ("Stock Received", "url:engine:screen_list|pos_transfer_in", ""),
+    ("Product Damage Report", _r("product_damage"), "RPT_DAMAGE"),
+    ("Memo Books", [
+        ("Book Purchase", _s("pos_book_purchase"), "FRM_BOOK_PUR"),
+        ("Book Issue", _s("pos_book_issue"), "FRM_BOOK_ISS"),
+        ("Book Damage", _s("pos_book_damage"), "FRM_BOOK_DAM"),
+        ("Book Stock Report", _r("book_stock"), "FRM_PARA_BKSTOCKDTL"),
+        ("Book Purchase Report", _r("book_purchase"), "RPT_BOOK_PURDTL"),
+        ("Book Issue Report", _r("book_issue"), "RPT_BOOK_ISSDTL"),
+        ("Book Damage Report", _r("book_damage"), "RPT_BOOK_DAMDTL"),
+    ], ""),
+]
+
+CASH = [
+    ("Daily Cash Book", _r("cash_book"), "RPT_CASHBOOK"),
+    ("Cash Transaction (income / expense)", "url:engine:screen_new|pos_transaction?type=GEN", ""),
+    ("Deposit Paid Back (closure)", "url:engine:screen_new|pos_transaction?type=DEP", ""),
+    ("Transaction List", _s("pos_transaction"), ""),
+]
+
+# Accounts = the finance app taken from simplesales (finance-*.html pages); its setup pages are in
+# Administration > Setup > Accounts. Each item's right is page:<url name> (core/rights.py finance_key).
 ACCOUNTS = [
-    ("Vouchers", None, ""),
-    ("Cash Book", None, ""),
-    ("Ledger", None, ""),
+    ("Vouchers", [
+        ("Journal Voucher", "url:finance-journal-voucher-createlist", ""),
+        ("Ledger Transaction (cash / bank)", "url:finance-ledger-transaction", ""),
+        ("Account Transaction (party)", "url:finance-account-transaction", ""),
+        ("Deposit Receive", "url:finance-depositreceive-createlist", ""),
+        ("Deposit Payment", "url:finance-depositpayment-createlist", ""),
+    ], ""),
+    ("Teller Cash", [
+        ("Teller Cash Transfer", "url:finance-telbaltrf-view", ""),
+        ("Accept Teller Transfer", "url:finance-telbaltrf-authlist", ""),
+        ("Teller Balance", "url:finance-report-teller-balance", ""),
+    ], ""),
+    ("Authorize & Query", [
+        ("Transactions to Authorize", "url:finance-transaction-authlist", ""),
+        ("Transaction List", "url:finance-transaction-list", ""),
+        ("Voucher List", "url:finance-transaction-voucherlist", ""),
+        ("Transaction Query / Cancel", "url:finance-transaction-query", ""),
+    ], ""),
+    ("Party Accounts", [
+        ("Party Accounts", "url:party_accounts", ""),
+        ("Account Balances", "url:finance-accounts-balance", ""),
+        ("Account Statement", "url:finance-accounts-statement", ""),
+        ("Account Balance Report", "url:finance-report-account-balance", ""),
+        ("Account Receipt & Payment", "url:finance-report-account-recpay", ""),
+    ], ""),
+    ("Financial Reports", [
+        ("Trial Balance", "url:finance-report-trialbalance", ""),
+        ("Profit & Loss", "url:finance-report-profitloss", ""),
+        ("Income & Expenses", "url:finance-report-incomeexpenses", ""),
+        ("Balance Sheet (assets & liabilities)", "url:finance-report-assetliabilities", ""),
+        ("Receipt & Payment", "url:finance-report-receiptpayment", ""),
+        ("Receipt & Payment (two columns)", "url:finance-report-receiptpayment-two", ""),
+    ], ""),
+    ("Cash & Ledger Reports", [
+        ("Cash & Bank Book", "url:finance-report-cashnbank", ""),
+        ("Ledger Statement", "url:finance-report-ledgerstatements", ""),
+        ("Cash Transaction Details", "url:finance-report-cashtrandetails", ""),
+        ("Back-date Transactions", "url:finance-report-backdate-transaction", ""),
+    ], ""),
 ]
 
-# from the spinning mills ERP (read only)
-FROM_ERP = [
-    ("Employees", "url:erp_employees", ""),
-    ("Suppliers", "url:erp_suppliers", ""),
+HR = [
+    ("Salary Payment", _s("pos_salary"), ""),
+    ("Advance Salary", _s("pos_salary_advance"), ""),
+    ("Salary Sheet", _r("salary_sheet"), ""),
+    ("Advance Salary Statement", _r("salary_advance"), ""),
+    ("Employees", "url:engine:screen_list|pos_employee", ""),
 ]
+
 
 MENU = [
-    ("POS", "fas fa-cash-register", POS),
+    ("Sales", "fas fa-cash-register", SALES),
+    ("Purchase", "fas fa-truck-loading", PURCHASE),
+    ("Inventory", "fas fa-boxes", INVENTORY),
+    ("Cash", "fas fa-money-bill-wave", CASH),
     ("Accounts", "fas fa-book", ACCOUNTS),
-    ("From ERP", "fas fa-link", FROM_ERP),
+    ("HR & Payroll", "fas fa-user-tie", HR),
+]
+
+# every setup page is here, under Administration - not in the modules
+SETUP = [
+    ("Products", [
+        ("Product Group", "url:engine:screen_grid|pos_product_group", ""),
+        ("Product Entry", "url:engine:screen_list|pos_product", "FRM_PROD_INFO"),
+    ], ""),
+    ("Customers & Sales", [
+        ("New Customer", "url:engine:screen_new|pos_client", "FRM_CLIENT_INFO"),
+        ("Payment Types", "url:engine:screen_grid|pos_payment_type", ""),
+        ("Customer Invoice Format", "url:engine:screen_grid|pos_customer_format", ""),
+    ], ""),
+    ("Suppliers", [
+        ("Supplier Entry", "url:engine:screen_list|pos_supplier", "supplier"),
+    ], ""),
+    ("Branches & Employees", [
+        ("Branch Entry", "url:engine:screen_list|pos_center", "FRM_CENTER_INFO"),
+        ("Employees Entry", "url:engine:screen_list|pos_employee", "FRM_EMP_INFO"),
+        ("Employee Designation", "url:engine:screen_grid|pos_designation", "designation"),
+    ], ""),
+    ("Memo Books", [
+        ("Book Entry", "url:engine:screen_grid|pos_book", "FRM_BOOK_INFO"),
+    ], ""),
+    ("Accounts", [
+        ("Chart of Accounts (Ledgers)", "url:finance-ledger-create", "FRM_GL_HEAD"),
+        ("Account Types", "url:finance-accounttype-createlist", ""),
+        ("Transaction Types", "url:finance-trantype-createlist", ""),
+        ("Transaction Type Ledgers", "url:finance-trantypeledger-createlist", ""),
+        ("Cash & Bank Ledgers", "url:finance-cashnbankledger-createlist", ""),
+        ("Client Types", "url:finance-clienttype-createlist", ""),
+        ("Client Account Mapping", "url:finance-clientacmap-createlist", ""),
+        ("Charges", "url:finance-charges-createlist", ""),
+    ], ""),
 ]
 
 ADMINISTRATION = [
+    ("Setup", "fas fa-sliders-h", SETUP),
     ("Users", "fas fa-user-shield", [
         ("Users", "url:users", ""),
         ("Roles & Rights", "url:rights_roles", ""),
     ]),
     ("Settings", "fas fa-cog", [
+        ("Company & Accounts Settings", "url:accounts_settings", ""),
+        ("Sales & Print Settings", "url:pos:sales_settings", ""),
         ("Login Page", "url:login_setting", ""),
     ]),
 ]
@@ -56,8 +196,9 @@ def _resolve(target, label, oracle):
         return reverse("coming_soon") + "?" + urlencode({"t": label, "f": oracle}), True
     if target.startswith("url:"):
         name, _, arg = target[4:].partition("|")
+        arg, _, query = arg.partition("?")          # e.g. screen_new|pos_transaction?type=BIL
         try:
-            return reverse(name, args=[arg] if arg else None), False
+            return reverse(name, args=[arg] if arg else None) + (f"?{query}" if query else ""), False
         except NoReverseMatch:
             return reverse("coming_soon") + "?" + urlencode({"t": label, "f": oracle}), True
     return target, False
@@ -93,3 +234,20 @@ def menu_tree():
 
 def admin_menu_tree():
     return _cached("admin", ADMINISTRATION)
+
+
+def finance_pages():
+    """URL names of the finance pages in the menus (each is a right key page:<name>)"""
+    if "fin" not in _CACHE:
+        names = set()
+
+        def walk(items):
+            for _label, target, _o in items:
+                if isinstance(target, list):
+                    walk(target)
+                elif isinstance(target, str) and target.startswith("url:finance-"):
+                    names.add(target[4:].partition("|")[0])
+        for _l, _i, items in MENU + ADMINISTRATION:
+            walk(items)
+        _CACHE["fin"] = names
+    return _CACHE["fin"]

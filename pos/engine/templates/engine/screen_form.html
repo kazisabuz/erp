@@ -19,6 +19,7 @@
       </div>
     </div>
     <div class="hx-actions">
+      {% for l in links %}<a href="{{ l.url }}" class="btn btn-light"{% if l.new %} target="_blank" rel="noopener"{% endif %}><i class="{{ l.icon }} mr-1"></i>{{ l.label }}</a>{% endfor %}
       <a href="{% url 'engine:screen_list' s.key %}?find=1{% if parent_info %}&amp;parent={{ parent_info.value|urlencode }}{% endif %}" class="btn btn-light"><i class="fas fa-search mr-1"></i>Find</a>
       {% if obj and s.menu_new or obj and s.parent %}<a href="{% url 'engine:screen_new' s.key %}{% if parent_value %}?parent={{ parent_value|urlencode }}{% elif s.parent and parent_info %}?parent={{ parent_info.value|urlencode }}{% endif %}" class="btn btn-light"><i class="fas fa-plus mr-1"></i>New</a>{% endif %}
       {% if obj %}
@@ -82,7 +83,7 @@
             {% for b in blocks %}
             <div class="tab-pane{% if forloop.first %} show active{% endif %}" id="tab-{{ b.c.prefix }}" role="tabpanel">
               {% if b.c.note %}<div class="help">{{ b.c.note }}</div>{% endif %}
-              {% include "engine/_screen_table.html" with fs=b.fs labels=b.labels calc=b.calc foot=b.foot rows=b.rows prefix=b.c.prefix has_drill=b.c.drill convert=b.c.convert_json readonly=b.c.readonly %}
+              {% include "engine/_screen_table.html" with fs=b.fs labels=b.labels calc=b.calc foot=b.foot rows=b.rows prefix=b.c.prefix has_drill=b.c.drill convert=b.c.convert_json readonly=b.c.readonly linefill=b.linefill scan=b.scan scan_label=b.c.scan_label %}
               {% if b.c.drill and not obj %}<div class="help">Save first; then each line has an <b>Open</b> button for its next level.</div>{% endif %}
             </div>
             {% endfor %}

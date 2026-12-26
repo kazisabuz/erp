@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% comment %}
+  Page wrapper of the accounts (finance) pages taken from simplesales: they extend appauth/appauth-home.html
+  with the blocks title, upperjs, body and js. This puts them in the POS layout (base.html: menu, header) and
+  loads the scripts they need (sweetalert, datatables, the shared simplesales page scripts).
+{% endcomment %}
+{% load static %}
+{% block title %}{% block page_title %}Accounts{% endblock %}{% endblock %}
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'assets/javascript/sweetalert/sweetalert2.min.css' %}">
+  <link rel="stylesheet" href="{% static 'assets/vendor/datatables/extensions/responsive/responsive.bootstrap4.min.css' %}">
+  <style>
+    /* simplesales pages in the compact POS look */
+    .page-inner .form-control, .page-inner .custom-select { height: 30px; padding: 2px 8px; font-size: .875rem; }
+    .page-inner textarea.form-control { height: auto; }
+    .page-inner .form-group { margin-bottom: .45rem; }
+    .page-inner label { margin-bottom: .1rem; font-size: .8rem; }
+    .page-inner .card-body { padding: .8rem 1rem; }
+    .page-inner table.dataTable td, .page-inner table.dataTable th { padding: 4px 8px; font-size: .85rem; }
+  </style>
+  {% block upperjs %}{% endblock %}
+{% endblock %}
+{% block content %}
+  <input type="hidden" id="id_global_branch_code" value="{{ global_branch_code }}">
+  {% block body %}{% endblock body %}
+  <div class="modal" id="page_loading" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-sm" role="document">
+      <div class="modal-content"><div class="modal-body text-center py-4">
+        <div class="spinner-border text-primary" role="status"></div><div class="mt-2">Please wait ...</div>
+      </div></div>
+    </div>
+  </div>
+{% endblock %}
+{% block scripts %}
+  <script src="{% static 'assets/javascript/sweetalert/sweetalert2.min.js' %}"></script>
+  <script src="{% static 'assets/javascript/pages/common.js' %}"></script>
+  <script>
+    // simplesales pages post with jQuery: send the CSRF token with every request
+    (function () {
+      function getCookie(n) { var m = document.cookie.match('(^|;)\\s*' + n + '\\s*=\\s*([^;]+)'); return m ? decodeURIComponent(m.pop()) : ''; }
+      $.ajaxSetup({ beforeSend: function (xhr, s) { if (!/^(GET|HEAD|OPTIONS|TRACE)$/i.test(s.type)) xhr.setRequestHeader('X-CSRFToken', getCookie('csrftoken')); } });
+    })();
+  </script>
+  <script>
+    // POS fixes for the simplesales pages:
+    // 1. the "Please wait" box closes after every request, also when the server answers with an error
+    //    (the old pages close it only on success, so an error left it open for ever);
+    // 2. a branch list filled by a request gets the user's branch (100 Head Office) when nothing is chosen
+    //    (the old pages set it on page load, before the list had arrived, so it stayed "----------").
+    $(document).ajaxComplete(function (ev, xhr) {
+      if ($.active <= 1) { $('#page_loading').modal('hide'); $('.modal-backdrop').remove(); $('body').removeClass('modal-open'); }
+      var gb = $('#id_global_branch_code').val();
+      $('select#id_branch_code').each(function () {
+        if (!$(this).val() && gb && $(this).find('option[value="' + gb + '"]').length) { $(this).val(gb).trigger('change'); }
+      });
+    });
+    $(document).ajaxError(function (ev, xhr, settings) {
+      if (xhr.status === 0) return;
+      var msg = xhr.status === 403 ? 'You have no right for this (or the session ended - sign in again).'
+              : 'Server error ' + xhr.status + ' on ' + (settings.url || '') + '. Please tell the administrator.';
+      if (window.Swal) { Swal.fire({ icon: 'error', title: msg }); } else { alert(msg); }
+    });
+  </script>
+  {% block js %}{% endblock js %}
+{% endblock %}

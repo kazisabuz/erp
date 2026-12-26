@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
   <title>{% block title %}Home{% endblock %} | {{ application_title }}</title>
   <link rel="apple-touch-icon" sizes="144x144" href="{% static 'assets/apple-touch-icon.png' %}">
-  <link rel="shortcut icon" href="{% static 'assets/favicon.ico' %}">
-  <meta name="theme-color" content="#3063A0">
+  <link rel="icon" type="image/svg+xml" href="{% static 'assets/favicon.svg' %}?v=3">
+  <link rel="icon" href="{% static 'assets/favicon.ico' %}?v=3" sizes="any">
+  <link rel="apple-touch-icon" href="{% static 'assets/apple-touch-icon.png' %}?v=3">
+  <meta name="theme-color" content="#065F46">
   <link href="https://fonts.googleapis.com/css?family=Fira+Sans:400,500,600" rel="stylesheet">
   <!-- plugins -->
   <link rel="stylesheet" href="{% static 'assets/vendor/open-iconic/css/open-iconic-bootstrap.min.css' %}">
@@ -14,9 +16,9 @@
   <link rel="stylesheet" href="{% static 'assets/vendor/flatpickr/flatpickr.min.css' %}">
   <link rel="stylesheet" href="{% static 'assets/vendor/select2/css/select2.min.css' %}">
   <!-- theme -->
-  <link rel="stylesheet" href="{% static 'assets/stylesheets/theme.min.css' %}" data-skin="default">
-  <link rel="stylesheet" href="{% static 'assets/stylesheets/theme-dark.min.css' %}" data-skin="dark">
-  <link rel="stylesheet" href="{% static 'assets/stylesheets/custom.css' %}">
+  <link rel="stylesheet" href="{% static 'assets/stylesheets/theme.min.css' %}?v=emerald2" data-skin="default">
+  <link rel="stylesheet" href="{% static 'assets/stylesheets/theme-dark.min.css' %}?v=emerald2" data-skin="dark">
+  <link rel="stylesheet" href="{% static 'assets/stylesheets/custom.css' %}?v=emerald2">
   <script>
     var skin = localStorage.getItem('skin') || 'default';
     var unusedLink = document.querySelector('link[data-skin]:not([data-skin="' + skin + '"])');
@@ -32,6 +34,34 @@
     .table td, .table th { vertical-align: middle; }
   </style>
   {% block extra_css %}{% endblock %}
+<style>
+    /* Emerald theme: the main colours here too, so they show even if an old stylesheet is cached */
+    .app-header-dark, .app-header-dark .top-bar, .app-header-dark .top-bar-list,
+    .app-header-dark .top-bar-item { background-color: #065F46 !important; }
+    .app-header-dark .top-bar-brand { background-color: #064E3B !important; }
+    .app-header-dark .top-bar-brand .fa-cash-register { color: #F59E0B !important; }
+    .btn-primary { background-color: #047857 !important; border-color: #047857 !important; color: #fff !important; }
+    .btn-primary:hover, .btn-primary:focus { background-color: #065F46 !important; border-color: #065F46 !important; }
+    .stacked-menu .menu-link:hover { color: #065F46 !important; background: #ECFDF5; }
+    .aside-footer .btn-link, .aside-footer a { color: #047857 !important; }
+    /* side menu: one line per item - a wider menu on computer screens; a name still too long ends in "..." with
+       the full name on hover */
+    @media (min-width: 768px) {
+      .app-aside-expand-md { width: 19rem !important; max-width: none !important; }
+      .app-aside-expand-md + .app-main { padding-left: 19rem !important; }
+      .app-header .top-bar-brand { width: 19rem !important; }
+    }
+    .stacked-menu .menu-link, .stacked-menu .menu-subhead { white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                                                            padding-right: 1.75rem; }
+    .stacked-menu > .menu > .menu-item > .menu .menu-link { padding-left: 2.75rem; }
+    .stacked-menu > .menu > .menu-item > .menu .menu .menu-link { padding-left: 3.5rem; }
+    .stacked-menu > .menu > .menu-item > .menu .menu .menu .menu-link { padding-left: 4.25rem; }
+    .kb-branch { color: #fff; }
+    .kb-branch select { min-width: 170px; max-width: 240px; background-color: rgba(255,255,255,.95); }
+    .kb-branch-tag { display: inline-block; padding: .2rem .6rem; border-radius: 1rem; background: rgba(255,255,255,.18);
+                     font-weight: 600; white-space: nowrap; }
+    @media (max-width: 575px) { .kb-branch select { min-width: 120px; } .kb-branch label span { display: none; } }
+  </style>
 </head>
 <body>
 <div class="app">
@@ -50,6 +80,20 @@
           </button>
         </div>
         <div class="top-bar-item top-bar-item-full"></div>
+        {% if pos_branch %}<div class="top-bar-item px-2 kb-branch">
+          {% if pos_branch.admin %}
+          <form method="post" action="{% url 'switch_branch' %}" class="d-flex align-items-center">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <label for="kb-branch" class="mb-0 mr-2"><i class="fas fa-code-branch"></i><span class="d-none d-lg-inline ml-1">Branch</span></label>
+            <select id="kb-branch" name="center" class="custom-select custom-select-sm" onchange="this.form.submit()" title="Show and enter for this branch">
+              <option value="">All branches</option>
+              {% for c, n in pos_branch.choices %}<option value="{{ c }}"{% if c == pos_branch.code %} selected{% endif %}>{{ n }}</option>{% endfor %}
+            </select>
+          </form>
+          {% else %}
+          <span class="kb-branch-tag" title="You see and enter only this branch"><i class="fas fa-code-branch mr-1"></i>{{ pos_branch.name }}</span>
+          {% endif %}
+        </div>{% endif %}
         <div class="top-bar-item top-bar-item-right px-0 d-none d-sm-flex">
           <div class="dropdown d-flex">
             <button class="btn-account d-none d-md-flex" type="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
@@ -63,7 +107,7 @@
               <div class="dropdown-arrow ml-3"></div>
               <h6 class="dropdown-header d-none d-md-block d-lg-none">{{ user_full_name }}</h6>
               {% if user.has_usable_password %}<a class="dropdown-item" href="{% url 'password_change' %}"><span class="dropdown-icon oi oi-key"></span> Change password</a>
-              {% else %}<span class="dropdown-item-text small text-muted">Password: change it in the ERP</span>{% endif %}
+              {% else %}<span class="dropdown-item-text small text-muted">No password set: ask the administrator</span>{% endif %}
               {% if user.is_staff %}<a class="dropdown-item" href="/admin/"><span class="dropdown-icon oi oi-cog"></span> Administration</a>{% endif %}
               <div class="dropdown-divider"></div>
               <form method="post" action="{% url 'logout' %}" class="m-0">{% csrf_token %}
@@ -168,15 +212,15 @@
 <script src="{% static 'assets/vendor/select2/js/select2.min.js' %}"></script>
 <script src="{% static 'assets/javascript/theme.min.js' %}"></script>
 <style>
-  .erp-trail { font-size: 12.5px; color: #52606D; background: #fff; border: 1px solid #E1E5EA; border-left: 4px solid #2457C5;
+  .erp-trail { font-size: 12.5px; color: #52606D; background: #fff; border: 1px solid #E1E5EA; border-left: 4px solid #047857;
                border-radius: 4px; padding: .4rem .75rem; margin-bottom: .75rem; }
   .erp-trail .sep { color: #9AA5B1; margin: 0 .25rem; font-size: 11px; }
-  .erp-trail .cur { color: #1B3F8F; font-weight: 700; }
+  .erp-trail .cur { color: #065F46; font-weight: 700; }
   /* the menu item of this page: clearly marked */
-  .stacked-menu .menu-item.has-active:not(.has-child) > .menu-link { background: #E8EEFB; color: #1B3F8F !important;
-       font-weight: 700; border-left: 4px solid #2457C5; }
+  .stacked-menu .menu-item.has-active:not(.has-child) > .menu-link { background: #D1FAE5; color: #065F46 !important;
+       font-weight: 700; border-left: 4px solid #047857; }
   /* menu click: a bar while the next page loads, and no second click */
-  #erp-loading { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: #2457C5; z-index: 2000; transition: width 8s ease-out; }
+  #erp-loading { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: #047857; z-index: 2000; transition: width 8s ease-out; }
   #erp-loading.go { width: 90%; }
 </style>
 <div id="erp-loading" aria-hidden="true"></div>

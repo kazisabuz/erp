@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Barcode labels</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; margin: 10px; }
+  .bar { display: flex; gap: .5rem; align-items: center; margin-bottom: 10px; }
+  .bar input { width: 70px; padding: 4px; } .bar button { padding: 5px 12px; }
+  .sheet { display: flex; flex-wrap: wrap; gap: 4px; }
+  .lbl { width: 50mm; height: 30mm; border: 1px dashed #bbb; box-sizing: border-box; padding: 1.5mm; text-align: center;
+         overflow: hidden; page-break-inside: avoid; }
+  .lbl .c { font-size: 8pt; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lbl .n { font-size: 8pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lbl .p { font-size: 10pt; font-weight: bold; }
+  .lbl svg { width: 100%; height: 13mm; }
+  .txt { font: bold 10pt monospace; letter-spacing: 1px; }
+  @media print { .bar { display: none; } .lbl { border: none; } body { margin: 0; } }
+</style></head>
+<body>
+<form class="bar" method="get">
+  <input type="hidden" name="ids" value="{{ ids }}">
+  <label>Copies of each <input type="number" name="copies" min="1" max="200" value="{{ copies }}"></label>
+  <button type="submit">Show</button>
+  <button type="button" onclick="window.print()">Print</button>
+  <span style="color:#666;font-size:12px">Label 50 × 30 mm. Set the printer's paper size to the label size.</span>
+</form>
+<div class="sheet">
+{% for p in labels %}
+  <div class="lbl">
+    <div class="c">{{ company.company_name|default:"" }}</div>
+    <div class="n">{{ p.product_name }}{% if p.model_no %} - {{ p.model_no }}{% endif %}</div>
+    <svg class="bc" data-code="{{ p.barcode|default:p.product_code }}"></svg>
+    <div class="p">Tk {{ p.sales_price|floatformat:2 }}</div>
+  </div>
+{% empty %}
+  <p>No product chosen.</p>
+{% endfor %}
+</div>
+<script>
+  document.querySelectorAll("svg.bc").forEach(function (el) {
+    var code = el.getAttribute("data-code");
+    try { JsBarcode(el, code, { format: "CODE128", height: 40, width: 1.6, margin: 0, fontSize: 12, displayValue: true }); }
+    catch (e) { var d = document.createElement("div"); d.className = "txt"; d.textContent = code; el.replaceWith(d); }
+  });
+</script>
+</body></html>

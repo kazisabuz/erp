@@ -1,0 +1,80 @@
+"""EMI schedule: the installments of an EMI sale with their due dates (pos_emi_schedule).
+
+build(invoice)    makes the rows again from the sale's plan(s): Daily = every day, Weekly = every 7 days,
+                  Monthly = the same day of each month (31 Jan -> 28/29 Feb -> 31 Mar). Then allocate().
+allocate(invoice) spreads the installments received (EmiReceive, by date) over the rows in due-date order and
+                  sets paid amount, paid date and status (Due / Partly paid / Paid).
+"""
+import calendar
+import datetime
+from decimal import Decimal
+
+STEP_DAYS = {"D": 1, "W": 7}
+
+
+def add_months(d, n):
+    m = d.month - 1 + n
+    y, m = d.year + m // 12, m % 12 + 1
+    return d.replace(year=y, month=m, day=min(d.day, calendar.monthrange(y, m)[1]))
+
+
+def nth_date(start, freq, k):
+    """due date of installment k (0 = the first) starting at start"""
+    if freq == "M":
+        return add_months(start, k)
+    return start + datetime.timedelta(days=STEP_DAYS.get(freq, 7) * k)
+
+
+def first_date(sale_date, freq):
+    """first installment: one step after the sale date (Oracle: + 7 days weekly, + 30 days monthly)"""
+    return nth_date(sale_date, freq, 1)
+
+
+def build(invoice):
+    from .models import EmiSchedule
+    EmiSchedule.objects.filter(invoice=invoice).delete()
+    rows, no = [], 0
+    for plan in invoice.emi_plans.order_by("plan_no"):
+        start = plan.from_date or first_date(invoice.invoice_date, plan.frequency)
+        for k in range(int(plan.installments or 0)):
+            no += 1
+            rows.append(EmiSchedule(invoice=invoice, plan=plan, inst_no=no, due_date=nth_date(start, plan.frequency, k),
+                                    amount=plan.repay_amount))
+    EmiSchedule.objects.bulk_create(rows)
+    allocate(invoice)
+    return len(rows)
+
+
+def allocate(invoice):
+    from .models import EmiReceive, EmiSchedule
+    pays = list(EmiReceive.objects.filter(invoice=invoice).order_by("entry_date", "day_serial", "pk")
+                .values_list("entry_date", "amount"))
+    pi, left, last_date = 0, Decimal(0), None
+    for row in EmiSchedule.objects.filter(invoice=invoice).order_by("inst_no"):
+        need, got, done_on = Decimal(row.amount), Decimal(0), None
+        while got < need:
+            if left <= 0:
+                if pi >= len(pays):
+                    break
+                last_date, left = pays[pi][0], Decimal(pays[pi][1] or 0)
+                pi += 1
+                continue
+            take = min(left, need - got)
+            got += take
+            left -= take
+            if got >= need:
+                done_on = last_date
+        status = "P" if got >= need and need > 0 else ("A" if got > 0 else "D")
+        if (row.paid_amount, row.paid_date, row.status) != (got, done_on, status):
+            EmiSchedule.objects.filter(pk=row.pk).update(paid_amount=got, paid_date=done_on, status=status)
+
+
+def due_as_on(invoice_ids=None, ason=None):
+    """{invoice id: (installments due by ason not paid, amount due by ason)}"""
+    from django.db.models import Count, F, Sum
+    from .models import EmiSchedule
+    qs = EmiSchedule.objects.filter(due_date__lte=ason or datetime.date.today()).exclude(status="P")
+    if invoice_ids is not None:
+        qs = qs.filter(invoice_id__in=list(invoice_ids))
+    return {i: (n, a or Decimal(0)) for i, n, a in qs.values_list("invoice_id").annotate(
+        n=Count("pk"), a=Sum(F("amount") - F("paid_amount"))).values_list("invoice_id", "n", "a")}

@@ -5,8 +5,9 @@
 <div class="hx">
   <header class="hx-head">
     <div class="hx-ttl"><h1 class="hx-title">Users <span class="hx-pill">{{ page.paginator.count }}</span></h1>
-      <div class="hx-crumb">Logins and passwords are made in the ERP (Administration › Users). A user appears here after the first POS login; give them POS roles here.</div></div>
-    <div class="hx-actions"><a href="{% url 'rights_roles' %}" class="btn btn-light">Roles &amp; Rights</a></div>
+      <div class="hx-crumb">Administration › Users: user name, password, the employee the user is, and POS roles.</div></div>
+    <div class="hx-actions"><a href="{% url 'rights_roles' %}" class="btn btn-light">Roles &amp; Rights</a>
+      <a href="{% url 'user_new' %}" class="btn btn-primary"><i class="fas fa-user-plus mr-1"></i>New user</a></div>
   </header>
   <section class="hx-card" style="overflow:hidden">
     <form method="get" class="hx-filter" role="search">
@@ -16,20 +17,21 @@
     </form>
     <div class="table-responsive" style="border-top:1px solid var(--hx-line)">
       <table class="table hx-table">
-        <thead><tr><th>User Name</th><th>Employee</th><th>Login from</th><th>POS roles</th><th>Status</th><th>Last Login</th><th><span class="sr-only">Open</span></th></tr></thead>
+        <thead><tr><th>User Name</th><th>Employee</th><th>Branch</th><th>Password</th><th>POS roles</th><th>Status</th><th>Last Login</th><th><span class="sr-only">Open</span></th></tr></thead>
         <tbody>
         {% for r in rows %}
           <tr>
             <td><a href="{% url 'user_roles' r.u.pk %}" class="font-weight-bold">{{ r.u.username }}</a></td>
             <td>{{ r.emp|default:"–" }}</td>
-            <td>{% if r.erp %}ERP{% else %}<span class="hx-pill">POS only</span>{% endif %}</td>
+            <td>{{ r.center|default:"–" }}</td>
+            <td>{% if r.nopass %}<span class="hx-pill bad">Not set</span>{% else %}Set{% endif %}</td>
             <td>{{ r.groups|default:"–" }}{% if r.u.is_superuser %} <span class="hx-pill">Superuser</span>{% endif %}</td>
             <td>{% if r.u.is_active %}<span class="hx-pill ok">Active</span>{% else %}<span class="hx-pill bad">Blocked</span>{% endif %}</td>
             <td class="ro">{{ r.u.last_login|date:"d-m-Y H:i"|default:"never" }}</td>
-            <td class="text-right"><a href="{% url 'user_roles' r.u.pk %}" class="btn btn-sm btn-light">Roles</a></td>
+            <td class="text-right"><a href="{% url 'user_roles' r.u.pk %}" class="btn btn-sm btn-light">Open</a></td>
           </tr>
         {% empty %}
-          <tr><td colspan="7" class="hx-empty"><i class="fas fa-inbox"></i>No users yet: they appear after their first POS login.</td></tr>
+          <tr><td colspan="8" class="hx-empty"><i class="fas fa-inbox"></i>No users yet: press New user.</td></tr>
         {% endfor %}
         </tbody>
       </table>

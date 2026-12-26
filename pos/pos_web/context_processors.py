@@ -22,7 +22,21 @@ def app_context(request):
             trail = _mark_active(admin_menu, request)
             if trail:
                 trail = ["Administration"] + trail
+    branch = {}
+    if signed_in:
+        try:
+            from core import branch as B
+            from pos.models import Center
+            admin = B.is_admin(user)
+            cur = request.session.get("pos_center", "") if admin else B.own_center(user)
+            name = dict(Center.objects.values_list("center_code", "center_name")).get(cur, "")
+            branch = {"admin": admin, "code": cur,
+                      "name": (f"{name} ({cur})" if cur else ("All branches" if admin else "No branch")),
+                      "choices": B.branch_choices(request) if admin else []}
+        except Exception:            # before migrate
+            branch = {}
     return {
+        "pos_branch": branch,           # the branch box at the top (base.html)
         "erp_trail": trail,             # "You are here": the menu path of this page (base.html)
         # only the items the user may open (Administration > Users > Roles & Rights)
         "erp_menu": menu,

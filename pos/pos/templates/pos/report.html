@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}{{ spec.title }}{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}
+<style>
+  .rp-table td, .rp-table th { padding: 4px 8px; font-size: .85rem; white-space: nowrap; }
+  .rp-table td.num, .rp-table th.num { text-align: right; }
+  .rp-table tfoot td { font-weight: 600; border-top: 2px solid #999; }
+  .rp-head { display: none; }
+  @media print {
+    @page { size: A4 {% if spec.landscape %}landscape{% else %}portrait{% endif %}; margin: 10mm; }
+    .app-header, .app-aside, .rp-noprint, .app-footer, .hx-head { display: none !important; }
+    .app-main, .wrapper, .page, .page-inner { margin: 0 !important; padding: 0 !important; }
+    .rp-head { display: block; text-align: center; margin-bottom: 8px; }
+    .hx-card { box-shadow: none !important; border: 0 !important; }
+    .rp-table td, .rp-table th { font-size: 10px; padding: 2px 4px; }
+  }
+</style>{% endblock %}
+{% block content %}
+<div class="hx">
+  <header class="hx-head"><div class="hx-ttl"><h1 class="hx-title">{{ spec.title }}</h1>
+    <div class="hx-crumb">POS &rsaquo; Reports &rsaquo; {{ spec.title }} <span class="hx-muted">(Oracle {{ spec.oracle }})</span></div></div>
+    {% if result %}<div class="hx-actions rp-noprint"><button type="button" class="btn btn-light" onclick="window.print()"><i class="fas fa-print mr-1"></i>Print</button></div>{% endif %}
+  </header>
+  <section class="hx-card mb-3 rp-noprint">
+    <form method="get" class="hx-filter"><input type="hidden" name="run" value="1">
+      {% for b in boxes %}<div class="hx-f" style="flex:1 1 180px;max-width:280px"><label for="p-{{ b.name }}">{{ b.label }}</label>
+        {% if b.kind == "date" %}<input type="date" id="p-{{ b.name }}" name="{{ b.name }}" value="{{ b.value }}" class="form-control">
+        {% else %}<select id="p-{{ b.name }}" name="{{ b.name }}" class="custom-select" data-lov="1"{% if b.locked %} disabled{% endif %}>{% if not b.locked %}<option value="">All</option>{% endif %}
+          {% for v, l in b.choices %}<option value="{{ v }}"{% if v|stringformat:"s" == b.value %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>{% endif %}
+      </div>{% endfor %}
+      <button class="btn btn-primary"><i class="fas fa-play mr-1"></i>Show</button>
+    </form>
+  </section>
+  {% if error %}<div class="alert alert-danger mx-3">{{ error }}</div>{% endif %}
+  {% if result %}
+  <section class="hx-card" style="overflow:hidden">
+    <div class="rp-head"><h4 class="mb-0">{{ company.company_name }}</h4><div>{{ company.company_address }}</div>
+      <h5 class="mt-2 mb-0">{{ spec.title }}</h5><div class="small">{{ shown }}</div></div>
+    <div class="px-3 pt-2 small text-muted rp-noprint">{{ shown }}</div>
+    {% if result.head %}<div class="px-3 pt-2"><table class="table table-sm mb-2" style="max-width:720px">{% for k, v in result.head %}<tr><th style="width:160px">{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</table></div>{% endif %}
+    {% if result.sections %}
+      {% for title, cols, rows, totals in result.sections %}
+      <h6 class="px-3 pt-3 mb-1">{{ title }}</h6>
+      {% include "pos/_report_table.html" %}
+      {% endfor %}
+    {% else %}
+      {% include "pos/_report_table.html" with cols=result.columns rows=result.rows totals=result.totals %}
+    {% endif %}
+    {% if result.note %}<div class="px-3 py-2 font-weight-bold">{{ result.note }}</div>{% endif %}
+    <div class="px-3 pb-2 small text-muted">Printed {{ now|date:"d-m-Y H:i" }} by {{ user.get_full_name|default:user.username }}</div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

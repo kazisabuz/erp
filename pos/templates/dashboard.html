@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load humanize %}
 {% block title %}Dashboard{% endblock %}
 {% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}{% endblock %}
 {% block content %}
@@ -7,23 +8,19 @@
     <div class="hx-crumb">{{ company_name }}</div></div></header>
   <div class="hx-body">
     <section class="hx-panel" style="flex:1 1 320px">
-      <div class="hx-ph"><h2>Link to the spinning mills ERP</h2></div>
+      <div class="hx-ph"><h2>Today</h2></div>
       <div class="hx-pb">
-        {% if erp_ok %}
-          <div class="hx-kv"><span>Status</span><b><span class="hx-pill ok">Connected</span></b></div>
-          <div class="hx-kv"><span>Active employees</span><b><a href="{% url 'erp_employees' %}">{{ emps }}</a></b></div>
-          <div class="hx-kv"><span>Suppliers</span><b><a href="{% url 'erp_suppliers' %}">{{ supps }}</a></b></div>
-        {% else %}
-          <div class="hx-alert">The ERP database cannot be reached: {{ erp_err }}<br>Check ERP_HOST / ERP_USER / ERP_PASSWORD in .env.
-            Users can only log in while the ERP is reachable (a local superuser still can).</div>
-        {% endif %}
+        <div class="hx-kv"><span>Sales</span><b>{{ sales_today|default:0|floatformat:2|intcomma }} ({{ sales_count|default:0 }})</b></div>
+        <div class="hx-kv"><span>Installments received</span><b>{{ emi_today|default:0|floatformat:2|intcomma }}</b></div>
+        <div class="hx-kv"><span>Installments due (all EMI sales)</span><b>{{ emi_due|default:0|floatformat:2|intcomma }}</b></div>
       </div>
     </section>
     <section class="hx-panel" style="flex:1 1 320px">
-      <div class="hx-ph"><h2>POS</h2></div>
-      <div class="hx-pb" style="font-size:12.5px;line-height:1.6">
-        The POS and accounts screens are added here as the Oracle POS forms are converted. The menu on the left
-        already shows where they will be ("soon").
+      <div class="hx-ph"><h2>Lists</h2></div>
+      <div class="hx-pb">
+        <div class="hx-kv"><span>Clients</span><b><a href="{% url 'engine:screen_list' 'pos_client' %}">{{ clients|default:0 }}</a></b></div>
+        <div class="hx-kv"><span>Active employees</span><b><a href="{% url 'engine:screen_list' 'pos_employee' %}">{{ emps }}</a></b></div>
+        <div class="hx-kv"><span>Suppliers</span><b><a href="{% url 'engine:screen_list' 'pos_supplier' %}">{{ supps }}</a></b></div>
       </div>
     </section>
   </div>

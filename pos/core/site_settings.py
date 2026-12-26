@@ -18,9 +18,14 @@ LOGIN_FIELDS = [
     ("LOGIN_ERROR", "Wrong login message", "Wrong User ID or password. Please try again.", "text"),
     ("LOGIN_FOOTER", "Footer ({year} = this year)", "© {year} Mosharaf Composite Textile Mills Ltd.", "text"),
     ("LOGIN_TAB_TITLE", "Browser tab title", "Sign in | MCTM POS", "text"),
-    ("LOGIN_BG", "Main colour (right side, button)", "#0E4C5A", "color"),
-    ("LOGIN_ACCENT", "Accent colour (bar, small line, rings)", "#D4A23A", "color"),
+    ("LOGIN_BG", "Main colour (right side, button)", "#065F46", "color"),
+    ("LOGIN_ACCENT", "Accent colour (bar, small line, rings)", "#F59E0B", "color"),
     ("LOGIN_LOGO_WIDTH", "Logo width (px)", "160", "number"),
+    # the software developer's card (bottom right); an empty name hides the card
+    ("LOGIN_DEV_NAME", "Developed by (empty = no card)", "KAHS Technology", "text"),
+    ("LOGIN_DEV_MOBILE", "Developer mobile", "01531954615", "text"),
+    ("LOGIN_DEV_EMAIL", "Developer email", "info@kahstechnology.com", "text"),
+    ("LOGIN_DEV_WEB", "Developer website", "", "text"),
 ]
 LOGIN_LOGO = "LOGIN_LOGO"          # core_app_image key
 
@@ -54,3 +59,27 @@ def image(key):
         return AppImage.objects.filter(key=key).first()
     except Exception:
         return None
+
+
+# company lines on the accounts reports and vouchers: Administration > Settings > Accounts Settings
+COMPANY_FIELDS = [
+    ("COMPANY_NAME", "Company name", "Mosharaf Composite Textile Mills Ltd.", "text"),
+    ("COMPANY_PROPRIETOR", "Proprietor / managing director", "", "text"),
+    ("COMPANY_ADDRESS", "Address", "", "text"),
+    ("COMPANY_MOBILE", "Phone / mobile", "", "text"),
+    ("COMPANY_EMAIL", "E-mail", "", "text"),
+    ("INVOICE_LINE1", "Voucher / invoice line 1", "", "text"),
+    ("INVOICE_LINE2", "Voucher / invoice line 2", "", "text"),
+    ("INVOICE_LINE3", "Voucher / invoice line 3", "", "text"),
+]
+
+
+def company_info():
+    """{'company_name': ..., 'company_address': ..., 'proprietor_name': ..., 'invoice_line1': ...}"""
+    v = get_many(COMPANY_FIELDS)
+    return {
+        "company_name": v["COMPANY_NAME"], "proprietor_name": v["COMPANY_PROPRIETOR"],
+        "company_address": v["COMPANY_ADDRESS"], "company_mobile": v["COMPANY_MOBILE"],
+        "company_email": v["COMPANY_EMAIL"], "invoice_line1": v["INVOICE_LINE1"],
+        "invoice_line2": v["INVOICE_LINE2"], "invoice_line3": v["INVOICE_LINE3"],
+    }

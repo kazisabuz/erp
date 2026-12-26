@@ -1,9 +1,16 @@
 {# HRM layout: compact panels (grey title bar), label-left rows, 28px fields; shared by every HRM screen #}
 <style>
-  .hx { --hx-accent: #2457C5; --hx-accent-d: #1B3F8F; --hx-soft: #E8EEFB; --hx-line: #E1E5EA; --hx-row: #EEF0F3;
-        --hx-ink: #1F2933; --hx-mute: #52606D; --hx-bg: #F5F6F8; --hx-h: 28px;
+  .hx { --hx-accent: #047857; --hx-accent-d: #065F46; --hx-soft: #D1FAE5; --hx-line: #DCE7E1; --hx-row: #EEF0F3;
+        --hx-ink: #1F2933; --hx-mute: #52606D; --hx-bg: #F3F7F5; --hx-h: 28px;
         font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif; font-size: 13px; color: var(--hx-ink); }
-  .hx a { color: var(--hx-accent); }
+  .hx a:not(.btn) { color: var(--hx-accent); }
+  .s-scanbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .75rem; margin-bottom: .5rem;
+               background: #ECFDF5; border: 1px dashed #34D399; border-radius: 6px; }
+  .s-scanbar label { margin: 0; font-weight: 700; color: #065F46; white-space: nowrap; }
+  .s-scanbar .s-scan { flex: 1 1 260px; max-width: 420px; height: 38px; font-size: 1.05rem; font-weight: 600; }
+  tr.s-flash td { background: #DFF5E7 !important; transition: background .3s; }
+  .s-scanmsg { color: #52606D; } .s-scanmsg.ok { color: #18794E; font-weight: 600; } .s-scanmsg.bad { color: #C62828; font-weight: 600; }
+  .hx a.btn-primary, .hx a.btn-primary:hover { color: #fff; }
   /* page header */
   .hx-head { background: #fff; border: 1px solid var(--hx-line); border-radius: 4px; padding: .5rem 1rem; margin-bottom: .75rem;
              display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }

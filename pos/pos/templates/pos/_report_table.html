@@ -1,0 +1,7 @@
+{% load humanize pos_tags %}<div class="table-responsive"><table class="table rp-table mb-0">
+  <thead><tr><th>#</th>{% for k, label, kind in cols %}<th class="{% if kind == 'num' %}num{% endif %}">{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in rows %}<tr><td>{{ forloop.counter }}</td>{% for k, label, kind in cols %}{% with v=r|get_item:k %}
+    <td class="{% if kind == 'num' %}num{% endif %}">{% if kind == "num" %}{% if v or v == 0 %}{{ v|floatformat:2|intcomma }}{% endif %}{% elif kind == "date" %}{{ v|date:"d-m-Y" }}{% else %}{{ v|default_if_none:"" }}{% endif %}</td>{% endwith %}{% endfor %}</tr>
+  {% empty %}<tr><td colspan="{{ cols|length|add:1 }}" class="text-center text-muted py-3">Nothing found.</td></tr>{% endfor %}</tbody>
+  {% if totals and rows %}<tfoot><tr><td></td>{% for k, label, kind in cols %}<td class="{% if kind == 'num' %}num{% endif %}">{% if forloop.first %}Total{% endif %}{% with t=totals|get_item:k %}{% if t or t == 0 %}{% if not forloop.first %}{{ t|floatformat:2|intcomma }}{% endif %}{% endif %}{% endwith %}</td>{% endfor %}</tr></tfoot>{% endif %}
+</table></div>

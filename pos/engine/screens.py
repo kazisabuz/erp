@@ -25,13 +25,13 @@ from django.db.models import Max
 DATE = forms.DateInput(attrs={"autocomplete": "off"}, format="%Y-%m-%d")   # flatpickr date picker
 
 # --------------------------------------------------------------------------- LOVs (lists of values)
-# Employees and suppliers come live from the ERP (erp/models.py). POS lists are added by pos/screen_defs.py:
+# Employees and suppliers: hr/models.py. POS lists are added by pos/screen_defs.py:
 #   LOVS["item"] = lambda: [(str(i.pk), f"{i.name} ({i.code})") for i in Item.objects.order_by("name")]
 
 
 def _hrm_employees():
-    """employees = ERP HRM Employee Information (active ones)"""
-    from erp.models import Employee
+    """employees (Administration > Setup > POS > Employees Entry), active ones"""
+    from hr.models import Employee
     return Employee.objects.filter(active="Y").order_by("ename").values_list("emp_id", "ename", "emp_display_id", "barcode_no")
 
 
@@ -46,10 +46,10 @@ def _lov_employee_name():
 
 
 def _lov_supplier():
-    """ERP Master Data > Supplier"""
-    from erp.models import Supplier
+    """suppliers (Administration > Setup > POS > Supplier Entry Form), active ones"""
+    from hr.models import Supplier
     return [(str(s.st_supplier_id), f"{(s.supp_name or '').strip()} ({s.st_supplier_id})")
-            for s in Supplier.objects.order_by("supp_name")]
+            for s in Supplier.objects.filter(active="Y").order_by("supp_name")]
 
 
 LOVS = {"employee": _lov_employee, "employee_name": _lov_employee_name, "supplier": _lov_supplier}
@@ -131,6 +131,13 @@ class Child:
     readonly: bool = False                           # lines are shown, not changed (e.g. approval screens)
     display: list = field(default_factory=list)      # columns shown but not changed (the rest stay editable)
     hide: list = field(default_factory=list)         # kept on the line but not shown (Oracle items not on a canvas)
+    # a value picked on a line brings other values of the same line (Oracle POST-CHANGE on a detail item, e.g.
+    # product -> rate, stock): field -> fn(value, request) -> {field: value, "info": text}
+    fill: dict = field(default_factory=dict)
+    # barcode scan box above the lines: fn(code, request) -> {"key": field matched to find the line, "inc": field
+    # raised by 1 when the line is already there, "row": {field: value or [value, label]}, "info": text}
+    scan: Optional[Callable] = None
+    scan_label: str = "Scan barcode"
 
     @property
     def convert_json(self):
@@ -202,10 +209,13 @@ class Screen:
     app: str = "pos"                                 # breadcrumb module
     sections: list = field(default_factory=list)     # [(title, [fields])]: master fields in cards (HRM layout)
     blank_open: bool = False                         # entry screen: opens empty; saved records only by Find / search
+    # links of a saved record in the header (e.g. Print invoice): [(label, icon, fn(obj) -> url[, new tab])]
+    links: list = field(default_factory=list)
 
     def queryset(self):
         qs = self.model.objects.filter(**self.base_filter) if self.base_filter else self.model.objects.all()
-        return qs.filter(self.list_q() if callable(self.list_q) else self.list_q) if self.list_q is not None else qs
+        qs = qs.filter(self.list_q() if callable(self.list_q) else self.list_q) if self.list_q is not None else qs
+        return SCOPE(qs) if SCOPE else qs
 
     @property
     def list_url_name(self):
@@ -213,6 +223,8 @@ class Screen:
 
 
 REGISTRY = {}
+# fn(queryset) -> the records the logged-in user may see (set by the project, e.g. branch-wise: core/branch.py)
+SCOPE = None
 
 
 AUDIT_FIELDS = ("created_on", "created_by", "ip_address")      # core/audit.py: filled on save, never on a form
@@ -484,16 +496,31 @@ def grid_formset_lines(screen, data, queryset):
 # --------------------------------------------------------------------------- helpers used by definitions
 
 def next_number(model, fieldname, **filters):
-    """NVL(MAX(col),0)+1 (as the Oracle PRE-INSERT triggers did)."""
+    """NVL(MAX(col),0)+1 (as the Oracle PRE-INSERT triggers did). A text column (codes such as '1001') takes
+    the highest number among its values, since MAX on text is not the highest number ('9' > '10')."""
+    try:
+        kind = model._meta.get_field(fieldname).get_internal_type()
+    except Exception:
+        kind = ""
+    if kind in ("CharField", "TextField"):
+        best = 0
+        for v in model.objects.filter(**filters).values_list(fieldname, flat=True):
+            v = str(v if v is not None else "").strip()
+            if v.isdigit():
+                best = max(best, int(v))
+        return str(best + 1)
     v = model.objects.filter(**filters).aggregate(m=Max(fieldname))["m"]
-    return (v or 0) + 1
+    try:
+        return int(v or 0) + 1
+    except (TypeError, ValueError):
+        return 1
 
 
 def next_code(model, fieldname):
     """PRE-INSERT: NVL(MAX(TO_NUMBER(code)),0)+1 for a text code column."""
     best = 0
     for v in model.objects.values_list(fieldname, flat=True):
-        v = (v or "").strip()
+        v = str(v if v is not None else "").strip()      # text or number columns
         if v.isdigit():
             best = max(best, int(v))
     return str(best + 1)

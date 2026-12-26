@@ -1,0 +1,112 @@
+{% load humanize %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Receipt {{ inv.invoice_no }}</title>
+{# the layout comes from Administration > Settings > Sales & Print Settings > Receipt layout (rs) #}
+<style>
+  @page { size: {{ rs.width }}mm auto; margin: 2mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: {{ rs.font }}px; color: #000; margin: 0; }
+  .r { width: {% if rs.width == "58" %}54mm{% else %}74mm{% endif %}; margin: 6px auto; }
+  .r + .r { page-break-before: always; }
+  .c { text-align: center; } .n { text-align: right; white-space: nowrap; } .b { font-weight: 700; }
+  .name { font-family: "Times New Roman", serif; font-size: 1.45em; font-weight: 700; letter-spacing: .5px; margin: 2px 0; }
+  .addr { font-family: "Times New Roman", serif; font-size: 1.05em; line-height: 1.25; }
+  .title { font-size: 1.35em; font-weight: 700; font-family: "Times New Roman", serif; margin-top: 4px; }
+  .invno { font-size: 1.2em; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; } td, th { padding: 1px 0; vertical-align: top; }
+  .meta td { padding: 2px 0; }
+  .items { margin-top: 6px; }
+  .items th { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; text-align: left; font-size: .95em; padding: 4px 2px; }
+  .items td { padding: 2px; } .items .sub td { font-size: .9em; }
+  .items th.n { text-align: right; }
+  .dash { border-top: 1px dashed #000; margin: 5px 0; }
+  .line { border-top: 1.5px solid #000; margin: 6px 0; }
+  .tot td { padding: 2px 0; }
+  .net td { font-weight: 700; font-size: 1.12em; padding: 3px 0; }
+  .box { border: 1.5px solid #000; padding: 2px 4px !important; }
+  .foot { text-align: center; font-weight: 700; font-size: .95em; margin-top: 4px; }
+  .bc { text-align: center; margin-top: 4px; } .bc svg { max-width: 100%; height: 42px; }
+  .noprint { text-align: center; margin: 8px; font-family: Arial; }
+  @media print { .noprint { display: none; } }
+</style>
+{% if rs.show_barcode %}<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>{% endif %}
+</head>
+<body{% if auto %} onload="window.print()"{% endif %}>
+<div class="noprint"><button onclick="window.print()">Print</button></div>
+{% for copy in copies %}
+<div class="r">
+  <div class="c">
+    {% if rs.head_name %}<div class="name">{{ company.company_name }}</div>{% endif %}
+    {% if address %}<div class="addr">{{ address|linebreaksbr }}</div>{% endif %}
+    {% if rs.head_phone and phone %}<div class="addr">Phone: {{ phone }}</div>{% endif %}
+    {% if rs.title %}<div class="title">{{ rs.title }}</div>{% endif %}
+    {% if rs.show_invno %}<div class="invno">Invoice : {{ inv.invoice_no }}</div>{% endif %}
+  </div>
+
+  <table class="meta" style="margin-top:6px">
+    {% if rs.show_date or rs.show_time %}<tr>
+      <td>{% if rs.show_date %}Date: {{ inv.invoice_date|date:"d.m.y" }}{% endif %}</td>
+      <td class="n">{% if rs.show_time and when %}Time: {{ when|date:"g:i:s A" }}{% endif %}</td></tr>{% endif %}
+    {% if rs.show_counter or rs.show_served %}<tr>
+      <td>{% if rs.show_counter %}{{ rs.counter_label }}: {{ inv.center_code }}{% endif %}</td>
+      <td class="n">{% if rs.show_served and served %}Served By: {{ served }}{% endif %}</td></tr>{% endif %}
+    {% if rs.show_cust_id %}<tr><td colspan="2">Customer ID: {% if not walk_in %}{{ inv.customer_id }}{% endif %}</td></tr>{% endif %}
+    {% if rs.show_cust_name %}<tr><td colspan="2">Customer Name: {% if not walk_in %}{{ inv.customer.client_name }}{% endif %}</td></tr>{% endif %}
+    {% if rs.show_cust_phone and not walk_in and inv.customer.client_mobile %}<tr><td colspan="2">Mobile: {{ inv.customer.client_mobile }}</td></tr>{% endif %}
+  </table>
+
+  <table class="items">
+    {% if rs.item_layout == "table" %}
+    <thead><tr>{% if rs.show_sl %}<th style="width:8%">SL</th>{% endif %}<th>Item{% if rs.show_code %} / Code{% endif %}</th>
+      <th class="n">Price</th><th class="n">Qty</th><th class="n">Total</th></tr></thead>
+    <tbody>
+    {% for l in lines %}<tr>{% if rs.show_sl %}<td>{{ forloop.counter }}</td>{% endif %}
+      <td>{{ l.product.product_name }}{% if rs.show_model and l.product.model_no %} {{ l.product.model_no }}{% endif %}{% if rs.show_code %} [{{ l.product.product_code }}]{% endif %}</td>
+      <td class="n">{{ l.rate|floatformat:2|intcomma }}</td>
+      <td class="n">{{ l.quantity|floatformat:-2 }}{% if rs.show_unit %} {{ l.unit }}{% endif %}</td>
+      <td class="n">{{ l.total_price|floatformat:2|intcomma }}</td></tr>
+      {% if rs.show_itemdisc and l.total_discount %}<tr class="sub"><td colspan="{% if rs.show_sl %}4{% else %}3{% endif %}" class="n">less discount</td><td class="n">-{{ l.total_discount|floatformat:2|intcomma }}</td></tr>{% endif %}
+    {% endfor %}
+    </tbody>
+    {% else %}
+    <thead><tr><th>{% if rs.show_sl %}SL &nbsp;{% endif %}Item{% if rs.show_code %} / Code{% endif %}</th><th class="n">Total</th></tr></thead>
+    <tbody>
+    {% for l in lines %}
+      <tr><td colspan="2">{% if rs.show_sl %}{{ forloop.counter }}. {% endif %}{{ l.product.product_name }}{% if rs.show_model and l.product.model_no %} {{ l.product.model_no }}{% endif %}{% if rs.show_code %} [{{ l.product.product_code }}]{% endif %}</td></tr>
+      <tr class="sub"><td>&nbsp;&nbsp;{{ l.quantity|floatformat:-2 }}{% if rs.show_unit %} {{ l.unit }}{% endif %} × {{ l.rate|floatformat:2|intcomma }}{% if rs.show_itemdisc and l.total_discount %} − {{ l.total_discount|floatformat:2|intcomma }}{% endif %}</td>
+        <td class="n">{{ l.total_price|floatformat:2|intcomma }}</td></tr>
+    {% endfor %}
+    </tbody>
+    {% endif %}
+  </table>
+  <div class="dash"></div>
+
+  <table class="tot">
+    {% if rs.show_total %}<tr><td>Total :</td><td class="n">{{ inv.total_price|floatformat:2|intcomma }}</td></tr>{% endif %}
+    {% if rs.show_vat %}<tr><td>VAT{% if rs.vat_rate %} ({{ rs.vat_rate }}% incl.){% endif %}:</td><td class="n">{{ vat|floatformat:2|intcomma }}</td></tr>{% endif %}
+    {% if rs.show_disc %}<tr><td>Disc Amount</td><td class="n">{{ inv.total_discount|floatformat:2|intcomma }}</td></tr>{% endif %}
+    {% if rs.show_adj %}<tr><td>Less Adjustment:</td><td class="n">0.00</td></tr>{% endif %}
+    <tr class="net"><td>{{ rs.net_label }}{% if rs.currency %} ({{ rs.currency }}){% endif %}</td>
+      <td class="n"><span{% if rs.net_box %} class="box"{% endif %} style="display:inline-block;min-width:60%">{{ inv.net_amount|floatformat:2|intcomma }}</span></td></tr>
+  </table>
+
+  <table class="tot" style="margin-top:4px">
+    {% if rs.show_paytype %}<tr><td>Pay Type:</td><td class="n">{{ pay|upper }}</td></tr>{% endif %}
+    {% if rs.show_ref and inv.payment_ref %}<tr><td>Trx ID / Ref:</td><td class="n">{{ inv.payment_ref }}</td></tr>{% endif %}
+    {% if rs.show_paysplit %}
+      {% if pay_kind != "C" %}<tr><td>Paid By {{ pay }}:</td><td class="n">{{ card_paid|floatformat:2|intcomma }}</td></tr>{% endif %}
+      <tr><td>Paid By Cash:</td><td class="n">{% if paid and pay_kind == "C" %}{{ paid|floatformat:2|intcomma }}{% else %}{{ cash_paid|floatformat:2|intcomma }}{% endif %}</td></tr>
+    {% endif %}
+    {% if rs.show_change and change and change > 0 %}<tr><td>Change:</td><td class="n">{{ change|floatformat:2|intcomma }}</td></tr>{% endif %}
+    {% if rs.show_due and inv.total_due %}<tr class="b"><td>Due:</td><td class="n">{{ inv.total_due|floatformat:2|intcomma }}</td></tr>{% endif %}
+  </table>
+  <div class="line"></div>
+  {% for f in foot %}<div class="foot">{{ f }}</div>{% endfor %}
+  {% if rs.show_barcode %}<div class="bc"><svg class="inv-bc" data-code="{{ inv.invoice_no }}"></svg></div>{% endif %}
+</div>
+{% endfor %}
+{% if rs.show_barcode %}<script>
+  document.querySelectorAll("svg.inv-bc").forEach(function (el) {
+    try { JsBarcode(el, el.getAttribute("data-code"), { format: "CODE128", height: 36, width: 1.4, margin: 0, fontSize: 11 }); }
+    catch (e) { el.outerHTML = '<div style="font:bold 12px monospace">' + el.getAttribute("data-code") + '</div>'; }
+  });
+</script>{% endif %}
+</body></html>

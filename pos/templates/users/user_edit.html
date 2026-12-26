@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{% if u %}User {{ u.username }}{% else %}New user{% endif %}{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}{% endblock %}
+{% block content %}
+<form method="post" class="hx" autocomplete="off">
+  {% csrf_token %}
+  <header class="hx-head">
+    <div class="hx-ttl"><h1 class="hx-title">{% if u %}User {{ u.username }}{% else %}New user{% endif %}</h1>
+      <div class="hx-crumb"><a href="{% url 'users' %}">Users</a> › {% if u %}{{ u.get_full_name|default:u.username }}{% else %}new{% endif %}</div></div>
+    <div class="hx-actions"><a href="{% url 'users' %}" class="btn btn-light">Back</a>
+      <button class="btn btn-primary"><i class="fas fa-check mr-1"></i>Save</button></div>
+  </header>
+  {% if errors %}<div class="hx-alert mb-2">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+  <div class="hx-body">
+    <section class="hx-panel" style="flex:1 1 420px">
+      <div class="hx-ph"><h2>Login</h2></div>
+      <div class="hx-pb"><div class="hx-lrs c1 hx-leave">
+        <div class="hx-lr"><label for="username">User Name</label><div class="v" style="max-width:360px">
+          <input id="username" name="username" class="form-control" maxlength="150" required value="{% if post %}{{ post.username }}{% else %}{{ u.username|default:'' }}{% endif %}"></div></div>
+        <div class="hx-lr"><label for="employee">Employee</label><div class="v" style="max-width:360px">
+          <select id="employee" name="employee" class="custom-select" data-lov="1"><option value="">– not an employee –</option>
+            {% for v, l, c in emps %}<option value="{{ v }}" data-center="{{ c }}"{% if post %}{% if post.employee == v %} selected{% endif %}{% elif v == cur_emp %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div></div>
+        <div class="hx-lr"><label for="center_show">Branch</label><div class="v" style="max-width:360px">
+          <input id="center_show" class="form-control display-field" readonly tabindex="-1" placeholder="(the employee's branch)">
+          <div class="hx-muted small">Comes from the employee (Employees Entry). It is the branch of all this user's entries: they see only this branch.</div></div></div>
+        <div class="hx-lr"><label for="full_name">Full Name</label><div class="v" style="max-width:360px">
+          <input id="full_name" name="full_name" class="form-control" maxlength="150" placeholder="(the employee's name when an employee is chosen)" value="{% if post %}{{ post.full_name }}{% else %}{{ u.first_name|default:'' }}{% endif %}"></div></div>
+        <div class="hx-lr"><label for="email">E-mail</label><div class="v" style="max-width:360px">
+          <input id="email" name="email" type="email" class="form-control" value="{% if post %}{{ post.email }}{% else %}{{ u.email|default:'' }}{% endif %}"></div></div>
+        <div class="hx-lr"><label for="password1">{% if u %}New Password{% else %}Password{% endif %}</label><div class="v" style="max-width:360px">
+          <input id="password1" name="password1" type="password" class="form-control" autocomplete="new-password"{% if not u %} required{% endif %}>
+          {% if u %}<div class="hx-muted small">Empty = keep the present password.{% if not u.has_usable_password %} <b>This user has no password yet.</b>{% endif %}</div>{% endif %}</div></div>
+        <div class="hx-lr"><label for="password2">Repeat Password</label><div class="v" style="max-width:360px">
+          <input id="password2" name="password2" type="password" class="form-control" autocomplete="new-password"></div></div>
+        <div class="hx-lr"><label for="is_active">May use the POS</label><div class="v">
+          <input type="checkbox" id="is_active" name="is_active" value="1"{% if post %}{% if post.is_active %} checked{% endif %}{% elif not u or u.is_active %} checked{% endif %}></div></div>
+        {% if can_super %}<div class="hx-lr"><label for="is_superuser">Superuser (all rights)</label><div class="v">
+          <input type="checkbox" id="is_superuser" name="is_superuser" value="1"{% if post %}{% if post.is_superuser %} checked{% endif %}{% elif u.is_superuser %} checked{% endif %}></div></div>{% endif %}
+      </div></div>
+    </section>
+    <section class="hx-panel" style="flex:1 1 320px">
+      <div class="hx-ph"><h2>POS roles</h2></div>
+      <div class="hx-pb">
+        {% for g in groups %}<div class="custom-control custom-checkbox mb-1">
+          <input type="checkbox" class="custom-control-input" id="g{{ g.pk }}" name="groups" value="{{ g.pk }}"{% if g.pk in mine %} checked{% endif %}>
+          <label class="custom-control-label" for="g{{ g.pk }}">{{ g.name }}</label></div>
+        {% empty %}<p class="hx-muted mb-0">No roles yet: make them in <a href="{% url 'rights_roles' %}">Roles &amp; Rights</a>.</p>{% endfor %}
+        <p class="hx-muted small mt-2 mb-0">The employee is the "Entered By" of this user's work and the created_by of new records.</p>
+      </div>
+    </section>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+  $(function () {
+    function show() { $('#center_show').val($('#employee option:selected').data('center') || ''); }
+    $('#employee').on('change', show); show();
+  });
+</script>{% endblock %}

@@ -1,0 +1,4 @@
+<option value="">----------</option>
+{% for data in list_data %}
+<option value="{{ data.tran_type_id }}">{{ data.tran_type_code|default_if_none:"" }} - {{ data.tran_type_name|default_if_none:"" }}</option>
+{% endfor %}

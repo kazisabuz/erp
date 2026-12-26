@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Accounts Settings{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}{% endblock %}
+{% block content %}
+<form method="post" class="hx">
+  {% csrf_token %}
+  <header class="hx-head">
+    <div class="hx-ttl"><h1 class="hx-title">Accounts Settings</h1>
+      <div class="hx-crumb">Administration &rsaquo; Settings &rsaquo; Accounts Settings</div></div>
+    <div class="hx-actions"><button class="btn btn-primary"><i class="fas fa-check mr-1"></i>Save</button></div>
+  </header>
+  {% if no_setup %}<div class="alert alert-warning mx-3">The main ledgers are not set yet: the accounts transactions and reports need them.
+    Fill them below (the chart of accounts is in Administration &rsaquo; Setup &rsaquo; Accounts &rsaquo; Chart of Accounts).</div>{% endif %}
+  {% if form.non_field_errors %}<div class="alert alert-danger mx-3">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="hx-body">
+    <section class="hx-panel" style="flex:1 1 460px;min-width:0">
+      <div class="hx-ph"><h2>Main ledgers</h2></div>
+      <div class="hx-pb"><div class="hx-lrs c1 hx-leave">
+        {% for f in form %}
+        <div class="hx-lr"><label for="{{ f.id_for_label }}">{{ f.label }}</label>
+          <div class="v" style="max-width:420px">
+            {% if f.field.widget.input_type == "checkbox" %}{{ f }}
+            {% elif f.name == "fin_year_start_month" %}<input type="number" min="1" max="12" name="{{ f.name }}" id="{{ f.id_for_label }}" value="{{ f.value|default_if_none:'' }}" class="form-control">
+            {% else %}<input name="{{ f.name }}" id="{{ f.id_for_label }}" value="{{ f.value|default_if_none:'' }}" class="form-control" list="ledgers" maxlength="13" required>{% endif %}
+            {% for e in f.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div></div>
+        {% endfor %}
+      </div>
+      <datalist id="ledgers">{% for code, name in ledgers %}<option value="{{ code }}">{{ code }} - {{ name }}</option>{% endfor %}</datalist>
+      <p class="hx-muted mb-0">Type the ledger code (the list shows the ledgers of the chart of accounts).</p></div>
+    </section>
+    <section class="hx-panel" style="flex:1 1 420px;min-width:0">
+      <div class="hx-ph"><h2>POS ledgers</h2></div>
+      <div class="hx-pb"><div class="hx-lrs c1 hx-leave">
+        {% for key, label, value in pos_gl %}
+        <div class="hx-lr"><label for="{{ key }}">{{ label }}</label>
+          <div class="v" style="max-width:420px"><input id="{{ key }}" name="{{ key }}" value="{{ value }}" maxlength="13" class="form-control" list="ledgers"></div></div>
+        {% endfor %}
+      </div>
+      <p class="hx-muted mb-0">The POS sales, purchases, installments and deposits post to these ledgers (customers and
+        suppliers to their party accounts). <code>python manage.py setup_pos_accounts</code> makes the missing ones.</p></div>
+    </section>
+    <section class="hx-panel" style="flex:1 1 420px;min-width:0">
+      <div class="hx-ph"><h2>Company lines on reports and vouchers</h2></div>
+      <div class="hx-pb"><div class="hx-lrs c1 hx-leave">
+        {% for key, label, value in company %}
+        <div class="hx-lr"><label for="{{ key }}">{{ label }}</label>
+          <div class="v" style="max-width:420px"><input id="{{ key }}" name="{{ key }}" value="{{ value }}" maxlength="200" class="form-control"></div></div>
+        {% endfor %}
+      </div></div>
+    </section>
+  </div>
+</form>
+{% endblock %}

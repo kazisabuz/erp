@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Sales &amp; Print Settings{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}
+<style>
+  .ss-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .75rem; }
+  .ss-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 6px 0; border-top: 1px solid var(--hx-row); }
+  .ss-row:first-of-type { border-top: 0; }
+  .ss-check { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
+  .ss-check input { width: 18px; height: 18px; accent-color: #047857; }
+  .ss-part { font-size: 11.5px; font-weight: 700; letter-spacing: .5px; color: #5B6E65; text-transform: uppercase; margin: 10px 0 2px; }
+</style>{% endblock %}
+{% block content %}
+<div class="hx">
+  <header class="hx-head">
+    <div class="hx-ttl"><h1 class="hx-title">Sales &amp; Print Settings</h1>
+      <div class="hx-crumb">Administration › Settings: which invoice format prints, and which fields the sales pages show.</div></div>
+    <div class="hx-actions"><a href="{% url 'engine:screen_grid' 'pos_customer_format' %}" class="btn btn-light"><i class="fas fa-user-tag mr-1"></i>Customer formats</a>
+      <a href="{% url 'pos:sales_list' %}" class="btn btn-light"><i class="fas fa-list mr-1"></i>Sales invoices</a></div>
+  </header>
+  {% if messages %}{% for m in messages %}<div class="alert alert-success py-2">{{ m }}</div>{% endfor %}{% endif %}
+  <form method="post">{% csrf_token %}
+  <div class="ss-grid">
+    <section class="hx-card"><h2>Invoice format (default)</h2><div class="hx-card-b">
+      {% for key, label, val in defaults %}<div class="ss-row"><label for="{{ key }}" class="mb-0">{{ label }}</label>
+        <select id="{{ key }}" name="{{ key }}" class="custom-select" style="max-width:260px">
+          {% for c, n in formats %}<option value="{{ c }}"{% if c == val %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>{% endfor %}
+      <p class="hx-muted small mt-2 mb-0">A customer with its own format (Customer formats) always gets that one. On the Sales Invoices page any
+        invoice can also be printed in another format ("as…").</p>
+    </div></section>
+    {% for s in screens %}
+    <section class="hx-card"><h2>{{ s.title }}: fields shown</h2><div class="hx-card-b">
+      {% for part, items in s.parts %}<div class="ss-part">{{ part }}</div>
+        {% for tag, label, on in items %}<label class="ss-check"><input type="checkbox" name="{{ tag }}" value="1"{% if on %} checked{% endif %}>{{ label }}</label>{% endfor %}
+      {% endfor %}
+      <p class="hx-muted small mt-2 mb-0">Date, client, products, quantity and rate are always shown. A field that is off keeps its default (empty, 0).</p>
+    </div></section>
+    {% endfor %}
+    <section class="hx-card"><h2>Product search &amp; name</h2><div class="hx-card-b">
+      <p class="hx-muted small mb-2">Tick the fields joined for product search, and give their order. The same fields, in this order,
+        show the product in every product list and search result (joined with " - ").</p>
+      {% for c, label, on, pos in pfields %}<div class="ss-row">
+        <label class="ss-check mb-0"><input type="checkbox" name="pf_{{ c }}" value="1"{% if on %} checked{% endif %}>{{ label }}</label>
+        <label class="sr-only" for="po_{{ c }}">Order of {{ label }}</label>
+        <input type="number" id="po_{{ c }}" name="po_{{ c }}" value="{{ pos }}" min="1" max="9" class="form-control" style="width:70px" placeholder="#"></div>{% endfor %}
+      {% if sample %}<p class="small mt-2 mb-0">Now shown as: <b>{{ sample }}</b></p>{% endif %}
+      <p class="hx-muted small mt-1 mb-0">Search finds a product when every typed word is in these fields, in any order
+        (e.g. "walton 3d8"). A scanned barcode or exact product ID is always found first.</p>
+    </div></section>
+    <section class="hx-card"><h2>POS Sale (scan &amp; sell): shown</h2><div class="hx-card-b">
+      {% for tag, label, on in quick %}<label class="ss-check"><input type="checkbox" name="{{ tag }}" value="1"{% if on %} checked{% endif %}>{{ label }}</label>{% endfor %}
+    </div></section>
+  </div>
+  <section class="hx-card mt-3"><h2>Receipt layout (80 mm / 58 mm thermal receipt)
+      {% if last_sale %}<a href="{% url 'pos:quick_receipt' last_sale %}" target="_blank" rel="noopener" class="btn btn-sm btn-light ml-2"><i class="fas fa-eye mr-1"></i>Preview with the last sale</a>{% endif %}</h2>
+    <div class="hx-card-b"><div class="ss-grid">
+    {% for g, fields in receipt %}<div><div class="ss-part">{{ g }}</div>
+      {% for f in fields %}
+        {% if f.kind == "bool" %}<label class="ss-check"><input type="checkbox" name="{{ f.key }}" value="1"{% if f.value == "1" %} checked{% endif %}>{{ f.label }}</label>
+        {% elif f.kind == "choice" %}<div class="ss-row"><label for="{{ f.key }}" class="mb-0">{{ f.label }}</label>
+          <select id="{{ f.key }}" name="{{ f.key }}" class="custom-select" style="max-width:230px">{% for c, n in f.choices %}<option value="{{ c }}"{% if c == f.value %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+        {% else %}<div class="ss-row"><label for="{{ f.key }}" class="mb-0">{{ f.label }}</label>
+          <input id="{{ f.key }}" name="{{ f.key }}" value="{{ f.value }}" class="form-control" style="max-width:{% if f.kind == 'int' %}90px{% else %}230px{% endif %}"{% if f.kind == "int" %} type="number" min="0"{% else %} maxlength="120"{% endif %}></div>{% endif %}
+      {% endfor %}</div>{% endfor %}
+    </div>
+    <p class="hx-muted small mt-2 mb-0">Footer lines left empty use the invoice lines of Company Settings. Save, then press Preview.</p></div>
+  </section>
+  <div class="mt-3"><button class="btn btn-primary"><i class="fas fa-save mr-1"></i>Save settings</button></div>
+  </form>
+</div>
+{% endblock %}

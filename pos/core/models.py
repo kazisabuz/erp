@@ -1,10 +1,10 @@
-"""POS core tables: roles & rights, settings, pictures, and the link of a POS user to the ERP."""
+"""POS core tables: roles & rights, settings, pictures."""
 from django.conf import settings
 from django.db import models
 
 
 class ErpLink(models.Model):
-    """a POS user that logs in with an ERP user: its ERP user id and employee (erp/auth.py)"""
+    """no longer used (the POS logged in with ERP users before); the user - employee link is hr.Employee.user"""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="erp_link")
     erp_user_id = models.BigIntegerField(unique=True)
     emp_id = models.BigIntegerField(null=True, blank=True)

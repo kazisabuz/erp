@@ -1,0 +1,4 @@
+<option value="">----------</option>
+{% for data in list_data %}
+<option value="{{ data.account_number }}">{{ data.account_title|default_if_none:"" }} - {{ data.phone_number|default_if_none:"" }} - {{ data.account_address|default_if_none:"" }}</option>
+{% endfor %}

@@ -17,7 +17,7 @@ from django.utils import timezone
 AUDIT = ("created_on", "created_by", "ip_address")
 
 # models whose table is a view over the HRM lists (hrm migration 0006): no audit columns
-VIEW_MODELS = set()            # (ERP tables are unmanaged models: skipped anyway)
+VIEW_MODELS = set()
 
 _request = contextvars.ContextVar("audit_request", default=None)
 
@@ -65,18 +65,14 @@ def client_ip(request):
 
 
 def user_code(user):
-    """the Employee ID of the logged-in user (HRM > Setup > User - Employee, or user name = Employee ID /
-    card no); the user name when the user is no employee"""
+    """the Employee ID of the logged-in user; the user name when the user is no employee"""
     if not getattr(user, "is_authenticated", False):
         return None
     code = None
-    try:                         # the ERP employee of the user (erp/auth.py keeps the link at login)
-        from core.models import ErpLink
-        from erp.models import Employee
-        emp = ErpLink.objects.filter(user=user).values_list("emp_id", flat=True).first()
-        if emp:
-            code = Employee.objects.filter(emp_id=emp).values_list("emp_display_id", flat=True).first()
-    except Exception:            # ERP database not reachable
+    try:                         # the employee linked to the user (Administration > Users)
+        from hr.models import Employee
+        code = Employee.objects.filter(user=user).values_list("emp_display_id", flat=True).first()
+    except Exception:            # before migrate
         code = None
     return (code or user.username)[:50]
 

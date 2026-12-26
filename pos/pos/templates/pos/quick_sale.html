@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}POS Sale{% endblock %}
+{% block extra_css %}
+<style>
+  .qs { font-size: 15px; color: #1F2933; }
+  .qs-top { background: #064E3B; border-bottom: 4px solid #F4A62A; color: #fff; padding: 10px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; border-radius: 8px 8px 0 0; }
+  .qs-top h1 { font-size: 20px; font-weight: 700; margin: 0; color: #fff; }
+  .qs-badge { font-size: 13px; background: #F4A62A; color: #3B2600; font-weight: 600; padding: 5px 12px; border-radius: 16px; }
+  .qs-body { display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 0; }
+  .qs-main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .qs-side { flex: 1 1 330px; display: flex; flex-direction: column; gap: 12px; }
+  .qs-scan { background: #fff; border: 2px solid #047857; border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 12px; position: relative; }
+  .qs-scan input { flex: 1; border: 0; outline: none; font-size: 21px; padding: 8px 0; min-width: 0; }
+  .qs-btn { border: 0; border-radius: 8px; padding: 11px 18px; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .qs-blue { background: #047857; color: #fff; }
+  .qs-card { background: #fff; border: 1px solid #DDE3EA; border-radius: 10px; }
+  .qs-table { width: 100%; border-collapse: collapse; }
+  .qs-table th { background: #D1FAE5; color: #064E3B; font-size: 12.5px; text-transform: uppercase; letter-spacing: .4px; padding: 9px 10px; text-align: left; }
+  .qs-table td { padding: 9px 10px; border-top: 1px solid #E6EBF2; vertical-align: middle; }
+  .qs-table tr:nth-child(even) td { background: #F8FAFD; }
+  .qs-qty { display: inline-flex; align-items: center; border: 1px solid #CBD2D9; border-radius: 8px; overflow: hidden; }
+  .qs-qty button { width: 42px; height: 40px; border: 0; background: #D1FAE5; color: #064E3B; font-size: 20px; font-weight: 700; cursor: pointer; }
+  .qs-qty input { width: 54px; border: 0; text-align: center; font-weight: 600; font-size: 16px; }
+  .qs-rm { border: 0; background: none; color: #9AA5B1; width: 40px; height: 40px; font-size: 18px; cursor: pointer; }
+  .qs-rm:hover { color: #B42318; }
+  .qs-label { font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+  .qs-pick { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; background: #fff; border: 1px solid #CBD2D9; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.12); max-height: 320px; overflow: auto; }
+  .qs-pick button { display: block; width: 100%; text-align: left; border: 0; background: #fff; padding: 9px 12px; cursor: pointer; font-size: 15px; }
+  .qs-pick button:hover, .qs-pick button.on { background: #D1FAE5; }
+  .qs-tot { background: #064E3B; color: #fff; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .qs-tot .k { color: #C9D6EE; }
+  .qs-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .qs-pay { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .qs-pay button { height: 44px; border-radius: 8px; font-size: 14.5px; font-weight: 600; background: #fff; border: 2px solid; cursor: pointer; }
+  .qs-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .qs-quick button { height: 42px; border: 1px solid #CBD2D9; background: #fff; border-radius: 8px; font-weight: 500; cursor: pointer; }
+  .qs-quick button:hover { background: #D6E2FB; }
+  .qs-save { background: #1E7B4F; color: #fff; border: 0; border-radius: 10px; height: 58px; font-size: 20px; font-weight: 700; cursor: pointer; }
+  .qs-save:disabled { opacity: .6; cursor: wait; }
+  .qs-msg { border-radius: 8px; padding: 10px 12px; font-weight: 500; display: none; }
+  .qs-msg.err { display: block; background: #FDECEA; color: #8A1C12; }
+  .qs-msg.ok { display: block; background: #E3F4EA; color: #145C39; }
+  .sr { position: absolute; left: -9999px; }
+
+  /* ---------- fits every screen ---------- */
+  .erp-trail { display: none !important; }              /* the page gets the room */
+  .qs-tot .big { font-size: clamp(24px, 2.4vw, 34px); }
+  .qs-cartbox { overflow: auto; flex: 1; min-height: 220px; }
+  .qs-mbar { display: none; }
+  /* desktop / laptop: one screen, nothing to scroll - the cart and the right side scroll inside */
+  @media (min-width: 992px) {
+    .qs { display: flex; flex-direction: column; height: var(--qs-h, calc(100vh - 140px)); min-height: 480px; }
+    .qs-body { flex: 1; min-height: 0; flex-wrap: nowrap; }
+    .qs-main { min-height: 0; }
+    .qs-side { flex: 0 0 clamp(300px, 30vw, 390px); min-height: 0; overflow: hidden; }
+    /* customer, totals and payment scroll if the screen is short; Save & Print always stays in view */
+    .qs-side-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 2px; }
+    .qs-side > .qs-save, .qs-side > .side-btns { flex: none; }
+  }
+  .qs-side-scroll { display: flex; flex-direction: column; gap: 12px; }
+  /* laptop screens (up to 960 px high): tighter, so everything fits without scrolling */
+  @media (min-width: 992px) and (max-height: 960px) {
+    .qs-side, .qs-side-scroll { gap: 8px; }
+    .qs-tot .big { font-size: 26px; }
+    .qs-tot .qs-row[style*="dashed"] { padding-top: 6px !important; margin-top: 2px !important; }
+    #cust { height: 38px !important; } .qs-side section .btn-light { height: 38px !important; line-height: 24px !important; }
+    #chg { font-size: 20px !important; }
+    .qs-side .qs-label { display: none; }                 /* the boxes speak for themselves: more room */
+    .qs-side section { padding: 8px 12px !important; }
+    .qs-tot { padding: 10px 14px; }
+    .qs-pay button { height: 34px; font-size: 14px; }
+    .qs-quick button { height: 32px; }
+    #paid { font-size: 18px !important; padding: 4px 10px !important; }
+    .qs-side .qs-card[style*="1E7B4F"] { gap: 7px !important; }
+    .qs-side section { padding: 9px 12px !important; }
+    .qs-tot { gap: 5px; }
+    .qs-pay button, .qs-quick button { height: 36px; }
+    .qs-pay, .qs-quick { gap: 6px; }
+    #paid { font-size: 19px !important; padding: 5px 10px !important; }
+    .qs-save { height: 48px; font-size: 18px; }
+    .qs-side .side-btns .btn { height: 38px !important; line-height: 24px !important; }
+    #cust-info, .qs-keys { display: none; }
+    .qs-scan input { font-size: 18px; padding: 5px 0; }
+    .qs-table td { padding: 6px 10px; }
+  }
+  @media (min-width: 992px) and (max-height: 800px) {
+    .qs-top { padding: 6px 14px; } .qs-top h1 { font-size: 18px; }
+    .qs-body { padding: 10px 0; gap: 10px; }
+    .qs-save { height: 44px; font-size: 17px; }
+    .qs-side .side-btns .btn { height: 34px !important; line-height: 20px !important; }
+    .qs-tot .big { font-size: 22px; }
+  }
+  /* tablet and phone: one column, the total and Save always at the bottom */
+  @media (max-width: 991px) {
+    .qs-side { flex: 1 1 100%; }
+    .qs-side > .qs-save, .qs-keys { display: none; }
+    .qs-mbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1040; background: #064E3B; color: #fff;
+               padding: 8px 12px; gap: 10px; align-items: center; box-shadow: 0 -4px 14px rgba(0,0,0,.18); }
+    .qs-mbar .t { flex: 1; min-width: 0; line-height: 1.15; }
+    .qs-mbar .t b { display: block; font-size: 24px; color: #F4C25A; }
+    .qs-mbar button { background: #1E7B4F; color: #fff; border: 0; border-radius: 10px; height: 50px; padding: 0 22px; font-size: 17px; font-weight: 700; }
+    .qs { padding-bottom: 76px; }
+  }
+  @media (max-width: 600px) {
+    .qs-top { padding: 8px 12px; gap: 6px 10px; }
+    .qs-top h1 { font-size: 18px; }
+    .qs-badge { font-size: 12px; padding: 4px 10px; }
+    .qs-scan { padding: 6px 8px; gap: 8px; }
+    .qs-scan svg { display: none; }
+    .qs-scan input { font-size: 17px; }
+    .qs-btn { padding: 10px 14px; }
+    .qs-table th, .qs-table td { padding: 7px 6px; }
+    .qs-table .c-rate, .qs-table .c-no { display: none; }
+    .qs-qty button { width: 36px; height: 38px; }
+    .qs-qty input { width: 40px; }
+    .qs-cartbox { min-height: 160px; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="qs">
+  <div class="qs-top">
+    <h1>POS Sale</h1>
+    <div style="font-size:13px;opacity:.9">Invoice <b id="next-no">{{ next_no }}</b> · {{ today|date:"d-m-Y" }}</div>
+    <div style="flex:1"></div>
+    <div class="qs-badge">Branch: {{ center.center_name|default:"–" }} · {{ employee.ename|default:user.get_full_name|default:user.username }}{% if employee %} ({{ employee.emp_display_id }}){% endif %}</div>
+    <a href="{% url 'pos:report' 'product_sales' %}?run=1" style="color:#fff;font-size:13px;text-decoration:underline">Today's sales</a>
+  </div>
+
+  <div class="qs-body">
+    <div class="qs-main">
+      <div class="qs-scan">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="1.8" aria-hidden="true"><path d="M3 5v14M6 5v14M10 5v14M13 5v14M17 5v14M21 5v14"/></svg>
+        <label for="scan" class="sr">Scan barcode or type product</label>
+        <input id="scan" autocomplete="off" placeholder="Scan barcode or type product name / code…" autofocus>
+        <button type="button" class="qs-btn qs-blue" id="scan-add">Add</button>
+        <div class="qs-pick" id="pick" hidden></div>
+      </div>
+      <div class="qs-msg" id="msg" role="status"></div>
+      <div class="qs-card qs-cartbox">
+        <table class="qs-table">
+          <thead><tr><th class="c-no" style="width:34px">#</th><th>Product</th><th style="text-align:center;width:150px">Qty</th>
+            <th class="c-rate" style="text-align:right;width:110px">Rate</th><th style="text-align:right;width:130px">Amount</th><th style="width:44px"><span class="sr">Remove</span></th></tr></thead>
+          <tbody id="cart"></tbody>
+        </table>
+        <div id="empty" style="padding:44px;text-align:center;color:#7B8794">Scan a product to start the sale.</div>
+      </div>
+      <div class="qs-keys" style="font-size:12.5px;color:#616E7C">Enter = add · F2 = scan box · F4 = customer · F8 = paid · F10 = save &amp; print · Esc = clear</div>
+    </div>
+
+    <div class="qs-side">
+      <div class="qs-side-scroll">
+      <section class="qs-card" style="border-top:4px solid #047857;padding:12px 14px;position:relative{% if 'cust' in hide %};display:none{% endif %}">
+        <label for="cust" class="qs-label" style="color:#047857">Customer</label>
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <input id="cust" class="form-control" autocomplete="off" value="Walk-in customer" style="height:42px;font-size:15px">
+          <a href="{% url 'engine:screen_new' 'pos_client' %}" target="_blank" rel="noopener" class="btn btn-light" style="height:42px;line-height:28px">New</a>
+        </div>
+        <div class="qs-pick" id="cust-pick" hidden style="left:14px;right:14px;top:78px"></div>
+        <div id="cust-info" style="font-size:12.5px;color:#7B8794;margin-top:6px">Search by name, mobile or ID. Money due only for a named customer.</div>
+      </section>
+
+      <section class="qs-tot">
+        <div class="qs-row"><span><span class="k">Items</span> <b id="t-items">0</b></span><span><span class="k">Subtotal</span> <b id="t-sub">0.00</b></span></div>
+        <div class="qs-row"{% if 'disc' in hide %} style="display:none"{% endif %}><label for="disc" class="k" style="margin:0">Discount</label>
+          <input id="disc" value="0" inputmode="decimal" style="width:110px;text-align:right;border:0;border-radius:8px;padding:6px 10px;font-size:15px"></div>
+        <div class="qs-row" style="border-top:1px dashed #5B76A8;padding-top:10px;margin-top:4px;align-items:baseline">
+          <span style="font-size:16px;font-weight:600">Total</span><span id="t-total" class="big" style="font-weight:700;color:#F4C25A">0.00</span></div>
+      </section>
+
+      <section class="qs-card" style="border-top:4px solid #1E7B4F;padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+        <div class="qs-label" style="color:#1E7B4F">Payment type</div>
+        <div class="qs-pay" id="pays">
+          {% for p in pays %}<button type="button" data-code="{{ p.code }}" data-kind="{{ p.kind }}" data-ref="{{ p.ref|yesno:'1,' }}" data-ref-label="{{ p.ref_label }}" data-color="{{ p.color }}" data-name="{{ p.name }}" style="border-color:{{ p.color }};color:{{ p.color }}" aria-pressed="false">{{ p.name }}</button>{% endfor %}
+        </div>
+        <div class="qs-row" id="ref-row" hidden><label for="ref" id="ref-label" style="margin:0;color:#52606D">Ref no</label>
+          <input id="ref" class="form-control" style="width:180px;height:40px" maxlength="50"></div>
+        <div class="qs-row"><label for="paid" style="margin:0;font-size:16px;font-weight:600">Paid (<span id="pay-name">Cash</span>)</label>
+          <input id="paid" inputmode="decimal" value="0" style="width:150px;text-align:right;border:2px solid #047857;border-radius:8px;padding:7px 10px;font-size:22px;font-weight:600"></div>
+        <div class="qs-quick">
+          <button type="button" data-q="exact">Exact</button><button type="button" data-q="500">500</button>
+          <button type="button" data-q="1000">1,000</button><button type="button" data-q="5000">5,000</button>
+        </div>
+        <div class="qs-row" style="align-items:baseline"><span id="chg-label" style="color:#52606D">Change to give</span><span id="chg" style="font-size:24px;font-weight:700;color:#1E7B4F">0.00</span></div>
+      </section>
+      </div>
+
+      <button type="button" class="qs-save" id="save">Save &amp; Print (F10)</button>
+      <div class="side-btns" style="display:flex;gap:10px">
+        <button type="button" id="clear" class="btn" style="flex:1;height:46px;border:1px solid #B42318;color:#B42318;background:#fff;border-radius:10px">Clear</button>
+        <a id="last" href="{% if last %}{% url 'pos:quick_receipt' last %}{% else %}#{% endif %}" target="_blank" rel="noopener" class="btn" style="flex:1;height:46px;line-height:32px;border:1px solid #047857;color:#047857;background:#fff;border-radius:10px">Last receipt</a>
+      </div>
+    </div>
+  </div>
+  <div class="qs-mbar" aria-label="Total and save">
+    <div class="t">Total (<span id="m-items">0</span> items)<b id="m-total">0.00</b></div>
+    <button type="button" id="m-save">Save &amp; Print</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+$(function () {
+  var cart = [], customer = null, pay = null, findTimer = null, custTimer = null, saving = false;
+  var URL_FIND = "{% url 'pos:quick_find' %}", URL_CUST = "{% url 'pos:quick_customers' %}", URL_SAVE = "{% url 'pos:quick_save' %}";
+  function num(v) { v = parseFloat(String(v).replace(/,/g, '')); return isNaN(v) ? 0 : v; }
+  function fmt(n) { return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function esc(s) { return $('<div>').text(s == null ? '' : s).html(); }
+  function csrf() { var m = document.cookie.match(/(^|;)\s*csrftoken=([^;]+)/); return m ? decodeURIComponent(m[2]) : ''; }
+  function msg(text, ok) { $('#msg').removeClass('err ok').addClass(text ? (ok ? 'ok' : 'err') : '').text(text || ''); }
+
+  function totals() {
+    var sub = 0, items = 0;
+    cart.forEach(function (c) { sub += c.rate * c.qty; items += c.qty; });
+    var disc = Math.min(Math.max(num($('#disc').val()), 0), sub), total = sub - disc, paid = num($('#paid').val());
+    $('#t-items, #m-items').text(items); $('#t-sub').text(fmt(sub)); $('#t-total, #m-total').text(fmt(total));
+    var d = paid - total;
+    $('#chg-label').text(d >= 0 ? 'Change to give' : 'Due');
+    $('#chg').text(fmt(Math.abs(d))).css('color', d >= 0 ? '#1E7B4F' : '#B42318');
+    return { sub: sub, disc: disc, total: total, paid: paid };
+  }
+  function draw() {
+    var h = '';
+    cart.forEach(function (c, i) {
+      h += '<tr><td class="c-no" style="color:#7B8794">' + (i + 1) + '</td><td><div style="font-weight:600">' + esc(c.name) + (c.model ? ' <span style="font-weight:400;color:#7B8794">' + esc(c.model) + '</span>' : '') +
+        '</div><div style="font-size:12.5px;color:#7B8794">' + esc(c.barcode || c.code) + ' · stock ' + c.stock + ' ' + esc(c.unit) + '</div></td>' +
+        '<td style="text-align:center"><div class="qs-qty"><button type="button" data-i="' + i + '" data-d="-1" aria-label="Less">−</button>' +
+        '<input data-i="' + i + '" value="' + c.qty + '" inputmode="decimal" aria-label="Quantity"><button type="button" data-i="' + i + '" data-d="1" aria-label="More">+</button></div></td>' +
+        '<td class="c-rate" style="text-align:right">' + fmt(c.rate) + '</td><td style="text-align:right;font-weight:700;color:#064E3B">' + fmt(c.rate * c.qty) + '</td>' +
+        '<td><button type="button" class="qs-rm" data-rm="' + i + '" aria-label="Remove line">✕</button></td></tr>';
+    });
+    $('#cart').html(h); $('#empty').toggle(!cart.length); totals();
+  }
+  function add(p) {
+    var c = cart.find(function (x) { return x.id === p.id; });
+    var qty = (c ? c.qty : 0) + 1;
+    if (qty > p.stock) { msg(p.name + ': only ' + p.stock + ' in stock.'); beep(); return; }
+    if (c) { c.qty = qty; c.stock = p.stock; } else { cart.push($.extend({}, p, { qty: 1 })); }
+    msg(''); draw(); $('#scan').val('').focus(); $('#pick').prop('hidden', true);
+  }
+  function beep() { try { var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.connect(a.destination); o.frequency.value = 330; o.start(); o.stop(a.currentTime + 0.15); } catch (e) {} }
+
+  function find(q, enter) {
+    if (!q) { $('#pick').prop('hidden', true); return; }
+    $.getJSON(URL_FIND, { q: q }, function (d) {
+      if (enter && d.items.length === 1) { add(d.items[0]); return; }
+      if (enter && d.exact && d.items.length) { add(d.items[0]); return; }
+      if (!d.items.length) { $('#pick').html('<div style="padding:10px 12px;color:#7B8794">No product found for “' + esc(q) + '”.</div>').prop('hidden', false); if (enter) beep(); return; }
+      var h = '';
+      d.items.forEach(function (p, i) { h += '<button type="button" data-j="' + i + '" class="' + (i ? '' : 'on') + '"><b>' + esc(p.label || p.name) + '</b> <span style="float:right">' + fmt(p.rate) + ' · stock ' + p.stock + '</span></button>'; });
+      $('#pick').html(h).prop('hidden', false).data('items', d.items);
+    });
+  }
+  $('#scan').on('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); var on = $('#pick:not([hidden]) button.on'); if (on.length && !$(this).data('typed')) { add($('#pick').data('items')[on.data('j')]); } else { find($.trim(this.value), true); } $(this).data('typed', false); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { var b = $('#pick button'), i = b.index(b.filter('.on')); if (!b.length) return; e.preventDefault(); i = Math.max(0, Math.min(b.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))); b.removeClass('on').eq(i).addClass('on'); $(this).data('typed', false); }
+  }).on('input', function () { var q = $.trim(this.value); $(this).data('typed', true); clearTimeout(findTimer); if (q.length >= 2 && !/^\d{6,}$/.test(q)) { findTimer = setTimeout(function () { find(q, false); }, 250); } else { $('#pick').prop('hidden', true); } });
+  $('#scan-add').on('click', function () { find($.trim($('#scan').val()), true); });
+  $('#pick').on('click', 'button', function () { add($('#pick').data('items')[$(this).data('j')]); });
+
+  $('#cart').on('click', 'button[data-d]', function () {
+    var c = cart[$(this).data('i')], q = c.qty + num($(this).data('d'));
+    if (q < 1) return; if (q > c.stock) { msg(c.name + ': only ' + c.stock + ' in stock.'); return; }
+    c.qty = q; draw();
+  }).on('change', 'input[data-i]', function () {
+    var c = cart[$(this).data('i')], q = num(this.value);
+    if (q <= 0) q = 1; if (q > c.stock) { msg(c.name + ': only ' + c.stock + ' in stock.'); q = c.stock; }
+    c.qty = q; draw();
+  }).on('click', 'button[data-rm]', function () { cart.splice($(this).data('rm'), 1); draw(); $('#scan').focus(); });
+
+  // customer search
+  $('#cust').on('focus', function () { if (!customer) this.select(); }).on('input', function () {
+    var q = $.trim(this.value); customer = null; clearTimeout(custTimer);
+    $('#cust-info').text('Search by name, mobile or ID. Money due only for a named customer.');
+    if (q.length < 2) { $('#cust-pick').prop('hidden', true); return; }
+    custTimer = setTimeout(function () {
+      $.getJSON(URL_CUST, { q: q }, function (d) {
+        if (!d.items.length) { $('#cust-pick').html('<div style="padding:10px 12px;color:#7B8794">No customer found.</div>').prop('hidden', false); return; }
+        var h = ''; d.items.forEach(function (c, i) { h += '<button type="button" data-j="' + i + '"><b>' + esc(c.name) + '</b> <span style="color:#7B8794">' + esc(c.id) + ' ' + esc(c.mobile) + '</span></button>'; });
+        $('#cust-pick').html(h).prop('hidden', false).data('items', d.items);
+      });
+    }, 250);
+  });
+  $('#cust-pick').on('click', 'button', function () {
+    customer = $('#cust-pick').data('items')[$(this).data('j')];
+    $('#cust').val(customer.name + ' (' + customer.id + ')'); $('#cust-pick').prop('hidden', true);
+    $('#cust-info').text((customer.mobile ? customer.mobile + ' · ' : '') + 'deposit balance ' + fmt(customer.deposit));
+    $('#scan').focus();
+  });
+  function walkIn() { customer = null; $('#cust').val('Walk-in customer'); $('#cust-info').text('Search by name, mobile or ID. Money due only for a named customer.'); }
+
+  // payment type
+  function setPay(btn) {
+    $('#pays button').each(function () { $(this).attr('aria-pressed', 'false').css({ background: '#fff', color: $(this).data('color') }); });
+    $(btn).attr('aria-pressed', 'true').css({ background: $(btn).data('color'), color: '#fff' });
+    pay = { code: $(btn).data('code'), kind: $(btn).data('kind'), ref: !!$(btn).data('ref'), name: $(btn).data('name') };
+    $('#pay-name').text(pay.name); $('#ref-label').text($(btn).data('ref-label')); $('#ref-row').prop('hidden', !pay.ref);
+  }
+  $('#pays').on('click', 'button', function () { setPay(this); });
+  setPay($('#pays button[data-code="C"]').get(0) || $('#pays button').get(0));
+
+  $('.qs-quick').on('click', 'button', function () { var q = $(this).data('q'); $('#paid').val(q === 'exact' ? totals().total.toFixed(2) : q); totals(); });
+  $('#disc, #paid').on('input', totals).on('focus', function () { this.select(); });
+
+  function clearAll() { cart = []; $('#disc').val(0); $('#paid').val(0); $('#ref').val(''); walkIn(); setPay($('#pays button[data-code="C"]').get(0) || $('#pays button').get(0)); draw(); $('#scan').val('').focus(); }
+  $('#clear').on('click', function () { if (!cart.length || confirm('Clear this sale?')) { clearAll(); msg(''); } });
+
+  function save() {
+    if (saving) return;
+    if (!cart.length) { msg('Scan at least one product.'); return; }
+    var t = totals();
+    if (!customer && t.paid < t.total) { msg('Walk-in customer: the full amount must be paid. Choose a named customer to leave money due.'); $('#paid').focus(); return; }
+    if (pay.ref && !$.trim($('#ref').val()) && t.paid > 0) { msg('Give the ' + $('#ref-label').text() + '.'); $('#ref').focus(); return; }
+    saving = true; $('#save').prop('disabled', true).text('Saving…'); $('#m-save').prop('disabled', true).text('Saving…');
+    $.ajax({ url: URL_SAVE, type: 'POST', contentType: 'application/json', headers: { 'X-CSRFToken': csrf() },
+      data: JSON.stringify({ customer: customer ? customer.id : '', discount: t.disc, paid: t.paid, payment_type: pay.code,
+        payment_ref: $.trim($('#ref').val()), lines: cart.map(function (c) { return { id: c.id, qty: c.qty }; }) }) })
+      .done(function (d) {
+        if (!d.ok) { msg(d.error); beep(); return; }
+        window.open(d.receipt + '?print=1&paid=' + t.paid, '_blank', 'width=420,height=640');
+        $('#last').attr('href', d.receipt); $('#next-no').text(d.next_no);
+        clearAll(); msg('Saved ' + d.invoice_no + (d.change > 0 ? ' · change ' + fmt(d.change) : ''), true);
+      })
+      .fail(function (x) { msg(x.status === 403 ? 'You have no right to save sales here.' : 'Not saved: server error ' + x.status + '.'); })
+      .always(function () { saving = false; $('#save').prop('disabled', false).html('Save &amp; Print (F10)'); $('#m-save').prop('disabled', false).text('Save & Print'); });
+  }
+  $('#save, #m-save').on('click', save);
+  $('#m-save').prop('disabled', false);
+
+  // desktop: the page is exactly the height of the window below the top bar (no page scrolling)
+  function fit() {
+    var el = document.querySelector('.qs');
+    if (window.innerWidth >= 992) {
+      el.style.setProperty('--qs-h', Math.max(480, window.innerHeight - el.getBoundingClientRect().top - window.scrollY - 14) + 'px');
+    } else { el.style.removeProperty('--qs-h'); }
+  }
+  fit(); $(window).on('resize', fit);
+
+  $(document).on('keydown', function (e) {
+    if (e.key === 'F2') { e.preventDefault(); $('#scan').focus(); }
+    else if (e.key === 'F4') { e.preventDefault(); $('#cust').focus(); }
+    else if (e.key === 'F8') { e.preventDefault(); $('#paid').focus(); }
+    else if (e.key === 'F10') { e.preventDefault(); save(); }
+    else if (e.key === 'Escape') { if (!$('#pick').prop('hidden') || !$('#cust-pick').prop('hidden')) { $('#pick, #cust-pick').prop('hidden', true); } else if (cart.length && confirm('Clear this sale?')) { clearAll(); } }
+  });
+  draw();
+});
+</script>
+{% endblock %}

@@ -1,7 +1,6 @@
 """
 Django settings of the POS (point of sale + small accounting).
-Own database "pos"; users, employees and suppliers are read live from the spinning mills ERP database
-("erp" connection, read-only - see erp/ and pos_web/db_router.py).
+One database "pos": users, employees, suppliers, POS and accounts are all kept here.
 Secrets and DB details come from the .env file - never hard-code them.
 """
 import os
@@ -33,9 +32,17 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.humanize",
     "core",        # rights, settings, audit, login page
-    "erp",         # read-only link to the ERP: users, employees, suppliers
+    "hr",          # employees, designations, suppliers
     "engine",      # screen engine (entry / setup screens)
     "pos",         # the POS itself (screens come from the Oracle POS forms)
+    # --- accounts (taken from simplesales) ---
+    "rest_framework",
+    "crispy_forms",
+    "crispy_bootstrap4",
+    "appauth",     # branch (one: 100 Head Office), user settings, report tables
+    "sales",       # customers (+ stock value history read by the balance sheet)
+    "finance",     # accounts: ledgers, transactions, vouchers, reports
+    "apifinance",  # the lists the accounts pages load
 ]
 
 MIDDLEWARE = [
@@ -45,7 +52,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "erp.auth.ErpUserCheckMiddleware",                # a user blocked in the ERP is signed out here too
+    "appauth.manage_session.AppSessionMiddleware",    # session values the accounts pages read (branch, user)
+    "core.branch.BranchGuardMiddleware",              # a normal user's accounts pages stay in their branch
+    "pos.sales_settings.SalesFieldsMiddleware",       # fields hidden on the sales pages (Sales & Print Settings)
     "core.audit.AuditMiddleware",                     # created_on / created_by / ip_address of new rows
     "core.rights.RightsMiddleware",                   # Roles & Rights
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -78,26 +87,10 @@ DATABASES = {
         "PORT": env("PG_PORT", "5432"),
         "CONN_MAX_AGE": 60,
     },
-    # the spinning mills ERP: read only (users, employees, suppliers)
-    "erp": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("ERP_DB", "erp"),
-        "USER": env("ERP_USER", "pos_reader"),
-        "PASSWORD": env("ERP_PASSWORD", ""),
-        "HOST": env("ERP_HOST", "localhost"),
-        "PORT": env("ERP_PORT", "5432"),
-        "CONN_MAX_AGE": 60,
-        "OPTIONS": {"options": "-c default_transaction_read_only=on"},   # never writes to the ERP
-        "TEST": {"MIRROR": "default"},
-    },
 }
-DATABASE_ROUTERS = ["pos_web.db_router.ErpRouter"]
 
-# --- login: the ERP's users and passwords; a local superuser (createsuperuser) still works -----------
-AUTHENTICATION_BACKENDS = [
-    "erp.auth.ErpBackend",
-    "django.contrib.auth.backends.ModelBackend",
-]
+# --- login: POS users and their passwords (Administration > Users) ---------------------------------
+AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
 ]
@@ -126,4 +119,16 @@ LOGOUT_REDIRECT_URL = "login"
 APPLICATION_TITLE = env("APPLICATION_TITLE", "MCTM POS")
 APPLICATION_SHORT_TITLE = env("APPLICATION_SHORT_TITLE", "POS")
 COMPANY_NAME = env("COMPANY_NAME", "Mosharaf Composite Textile Mills Ltd.")
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
+# accounts pages (simplesales): crispy forms + REST lists
+CRISPY_ALLOWED_TEMPLATE_PACKS = "bootstrap4"
+CRISPY_TEMPLATE_PACK = "bootstrap4"
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+}
+
 USE_X_FORWARDED_FOR = env("USE_X_FORWARDED_FOR", "0") == "1"

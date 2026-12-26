@@ -21,15 +21,95 @@ ACTIONS = ("view", "add", "edit", "delete")
 # hand-made pages: URL name -> right key
 PAGE_FAMILY = {
     # hand-made pages of the POS: URL name -> right key (add the POS pages here as they are made)
-    "erp_employees": "erp_employees", "erp_suppliers": "erp_suppliers",
-    "users": "users", "user_roles": "users",
+    "users": "users", "user_roles": "users", "user_new": "users",
     "rights_roles": "rights", "rights_role": "rights",
     "login_setting": "login_setting", "login_preview": "login_setting",
+    "accounts_settings": "accounts_settings", "party_accounts": "party_accounts",
+    "quick_sale": "quick_sale", "quick_find": "quick_sale", "quick_customers": "quick_sale", "quick_save": "quick_sale",
+    "sales_list": "sales_list", "sales_settings": "sales_settings",
 }
+
+# --- accounts pages (simplesales finance): URL names "finance-<page>-<action>" ----------------------------
+# The right of a finance URL is the right of its menu page (key page:finance-<page>), e.g.
+# finance-ledger-insert / -edit belong to finance-ledger-create (Chart of Accounts).
+# Choice lists, lookups and the apifinance lists are open (they only feed the pages).
+FIN_SUFFIX_ACTION = [
+    ("-print-view", "view"), ("-createlist", "view"), ("-create", "view"), ("-insert", "add"), ("-traninsert", "add"),
+    ("-edit", "edit"), ("-post", "add"), ("-approve", "edit"), ("-accept", "edit"), ("-auth", "edit"),
+    ("-reject", "edit"), ("-cancel", "delete"), ("-delete-all", "delete"), ("-delete", "delete"),
+    ("-submit", "view"), ("-view", "view"),
+]
+# finance URL stems that share one menu page
+FIN_STEM_PAGE = {
+    "finance-ledger": "finance-ledger-create",
+    "finance-transaction": "finance-ledger-transaction",          # post a ledger / account transaction
+    "finance-transaction-query": "finance-transaction-query",
+    "finance-transaction-authlist": "finance-transaction-authlist",
+    "finance-transaction-voucherlist": "finance-transaction-voucherlist",
+    "finance-telbaltrf": "finance-telbaltrf-view",
+    "finance-ibrorg": "finance-ibrorg-transaction",
+    "finance-ibrtran": "finance-ibrtran-list",
+}
+FIN_OPEN_PARTS = ("-choice-", "-api", "-byacnumber", "-details-list", "-actran-details")
+
+
+# finance URLs whose page is not found from the name
+FIN_EXACT = {
+    "finance-transaction-post": (None, None),          # posts of the Ledger and the Account Transaction pages
+    "finance-transaction-approve": ("finance-transaction-authlist", "edit"),
+    "finance-transaction-reject": ("finance-transaction-authlist", "edit"),
+    "finance-transaction-cancel": ("finance-transaction-query", "delete"),
+    "finance-telbaltrf-accept": ("finance-telbaltrf-authlist", "edit"),
+    "finance-telbaltrf-reject": ("finance-telbaltrf-authlist", "edit"),
+    "finance-report-account-statement-print-view": ("finance-accounts-statement", "view"),
+    "finance-report-coa-print-view": ("finance-ledger-create", "view"),
+    "finance-report-voucher-print-view": (None, None),  # voucher print after posting / from the lists
+}
+
+
+def finance_key(url_name):
+    """(right key, action) of a finance-* URL; (None, None) = open to every user.
+    Finance pages that are in no menu (inter-branch pages: one branch) get page:finance-other (superusers)."""
+    if any(p in url_name for p in FIN_OPEN_PARTS):
+        return None, None
+    if url_name in FIN_EXACT:
+        page, act = FIN_EXACT[url_name]
+        return (f"page:{page}" if page else None), act
+    from pos_web import menu
+    pages = menu.finance_pages()
+    if url_name in pages:
+        return f"page:{url_name}", "view"
+    for suf, act in FIN_SUFFIX_ACTION:
+        if url_name.endswith(suf):
+            stem = url_name[: -len(suf)]
+            for cand in (stem + "-createlist", stem + "-create", stem, stem + "-view", stem + "-list",
+                         FIN_STEM_PAGE.get(stem, "")):
+                if cand in pages:
+                    return f"page:{cand}", act
+            break
+    return "page:finance-other", "view"
+    from pos_web import menu
+    pages = menu.finance_pages()
+    if url_name in pages:
+        return f"page:{url_name}", "view"
+    for suf, act in FIN_SUFFIX_ACTION:
+        if url_name.endswith(suf):
+            stem = url_name[: -len(suf)]
+            for cand in (stem + "-createlist", stem + "-create", stem, stem + "-view", stem + "-list",
+                         FIN_STEM_PAGE.get(stem, "")):
+                if cand in pages:
+                    return f"page:{cand}", act
+            if stem.startswith("finance-report-"):           # print views of a report
+                return (f"page:{stem}", "view") if stem in pages else (None, None)
+            break
+    if url_name in ("finance-transaction-post", "finance-transaction-approve", "finance-transaction-reject"):
+        return ("page:finance-ledger-transaction", "add") if url_name.endswith("post") else \
+               ("page:finance-transaction-authlist", "edit")
+    return None, None
 # which columns a key offers (others are shown greyed)
-PROCESS_PAGES = {"rights", "login_setting", "users"}
-VIEW_ONLY_PAGES = {"erp_employees", "erp_suppliers"}
-SCREEN_URLS = {"screen_list", "screen_new", "screen_grid", "screen_edit", "screen_delete", "screen_action", "screen_fill"}
+PROCESS_PAGES = {"rights", "login_setting", "users", "accounts_settings"}
+VIEW_ONLY_PAGES = set()
+SCREEN_URLS = {"screen_list", "screen_new", "screen_grid", "screen_edit", "screen_delete", "screen_action", "screen_fill", "screen_scan", "screen_line_fill"}
 
 
 def key_for(url_name, args=(), kwargs=None):
@@ -53,7 +133,11 @@ def key_for(url_name, args=(), kwargs=None):
         k = kwargs.get("key") or kwargs.get("name") or (args[0] if args else None)
         return f"report:{k}" if k else None
     fam = PAGE_FAMILY.get(url_name)
-    return f"page:{fam}" if fam else None
+    if fam:
+        return f"page:{fam}"
+    if url_name.startswith("finance-"):
+        return finance_key(url_name)[0]
+    return None
 
 
 def key_for_target(target):
@@ -61,6 +145,7 @@ def key_for_target(target):
     if not target or not target.startswith("url:"):
         return None
     name, _, arg = target[4:].partition("|")
+    arg = arg.split("?", 1)[0]                 # a query string (?type=BIL) does not change the right
     return key_for(name.split(":")[-1], [arg] if arg else [])
 
 
@@ -68,7 +153,7 @@ def columns(key):
     """the actions a key offers"""
     if not key:
         return ()
-    if key.startswith("report:") or (key.startswith("page:") and key[5:] in VIEW_ONLY_PAGES):
+    if key.startswith(("report:", "page:finance-report-")) or (key.startswith("page:") and key[5:] in VIEW_ONLY_PAGES):
         return ("view",)
     if key.startswith("page:") and key[5:] in PROCESS_PAGES:
         return ("view", "edit")
@@ -159,6 +244,12 @@ def staff_or_right(user, perm, key, action="edit"):
 # ------------------------------------------------------------------ the request check
 
 def action_for(request, url_name):
+    if url_name.startswith("finance-"):
+        act = finance_key(url_name)[1] or "view"
+        return "view" if act == "view" or (request.method in ("GET", "HEAD", "OPTIONS") and act in ("view", "add")) \
+            else act
+    if url_name in ("party_accounts", "quick_save") and request.method == "POST":
+        return "add"
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return "view"
     if url_name.endswith("_delete") or url_name == "screen_delete":

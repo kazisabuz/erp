@@ -97,7 +97,7 @@
           <select name="users" multiple class="custom-select" data-lov="1" aria-label="Users with this role">
             {% for x in users %}<option value="{{ x.u.pk }}"{% if x.on %} selected{% endif %}>{{ x.u.username }}{% if x.emp %} – {{ x.emp }}{% endif %}</option>{% endfor %}
           </select>
-          <p class="hx-muted mt-2 mb-0">A user may have several roles: their rights add up. Logins are made in the ERP (Administration &rsaquo; Users); a user shows here after the first POS login.</p>
+          <p class="hx-muted mt-2 mb-0">A user may have several roles: their rights add up. Users are made in Administration &rsaquo; Users.</p>
         </div>
       </section>
     </aside>

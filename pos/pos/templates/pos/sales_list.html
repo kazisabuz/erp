@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Sales Invoices{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}
+<style>
+  .sl-num { text-align: right; white-space: nowrap; }
+  .sl-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; }
+  .sl-emi { background: #E0E7FF; color: #3730A3; } .sl-nor { background: #D1FAE5; color: #065F46; }
+  .sl-due { color: #B45309; font-weight: 600; } .sl-paid { color: #065F46; }
+  .sl-print { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
+  .sl-print .custom-select { height: 28px; width: auto; min-width: 0 !important; font-size: 12px; padding: 0 1.6rem 0 .4rem; }
+  .sl-tot td { font-weight: 700; background: #F0F7F3; }
+</style>{% endblock %}
+{% block content %}
+<div class="hx">
+  <header class="hx-head">
+    <div class="hx-ttl"><h1 class="hx-title">Sales Invoices <span class="hx-pill">{{ page.paginator.count }}</span></h1>
+      <div class="hx-crumb">POS › Sales Invoices: every sale (cash and EMI) with its print. The print uses the customer's own
+        format, else the default of the sale type (Sales &amp; Print Settings).</div></div>
+    <div class="hx-actions"><a href="{% url 'pos:sales_settings' %}" class="btn btn-light"><i class="fas fa-sliders-h mr-1"></i>Print settings</a>
+      <a href="{% url 'pos:quick_sale' %}" class="btn btn-primary"><i class="fas fa-cash-register mr-1"></i>New sale</a></div>
+  </header>
+  <section class="hx-card" style="overflow:hidden">
+    <form method="get" class="hx-filter" role="search">
+      <div class="hx-f"><label for="from">From</label><input type="date" id="from" name="from" value="{{ frm|date:'Y-m-d' }}" class="form-control"></div>
+      <div class="hx-f"><label for="to">To</label><input type="date" id="to" name="to" value="{{ to|date:'Y-m-d' }}" class="form-control"></div>
+      <div class="hx-f" style="flex:1 1 220px;max-width:320px"><label for="q">Invoice / customer</label>
+        <input type="search" id="q" name="q" value="{{ q }}" class="form-control" placeholder="Invoice no, name, ID or mobile"></div>
+      <div class="hx-f"><label for="type">Type</label><select id="type" name="type" class="custom-select">
+        <option value="">All</option><option value="NOR"{% if type == "NOR" %} selected{% endif %}>Cash</option>
+        <option value="EMI"{% if type == "EMI" %} selected{% endif %}>EMI</option></select></div>
+      <div class="hx-f"><label for="status">Status</label><select id="status" name="status" class="custom-select">
+        <option value="">All</option><option value="due"{% if status == "due" %} selected{% endif %}>Has due</option>
+        <option value="paid"{% if status == "paid" %} selected{% endif %}>Fully paid</option></select></div>
+      {% if admin %}<div class="hx-f"><label for="branch">Branch</label><select id="branch" name="branch" class="custom-select">
+        <option value="">All</option>{% for c, n in branches %}<option value="{{ c }}"{% if c == branch %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>{% endif %}
+      <button class="btn btn-primary"><i class="fas fa-search mr-1"></i>Show</button>
+    </form>
+    <div class="table-responsive" style="border-top:1px solid var(--hx-line)">
+      <table class="table hx-table">
+        <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Type</th>{% if admin %}<th>Branch</th>{% endif %}
+          <th class="sl-num">Total</th><th class="sl-num">Paid</th><th class="sl-num">Due</th><th class="sl-num">Print</th></tr></thead>
+        <tbody>
+        {% for r in rows %}{% with i=r.inv %}
+          <tr>
+            <td><a href="{% url 'engine:screen_edit' r.edit i.pk %}" class="font-weight-bold">{{ i.invoice_no }}</a></td>
+            <td>{{ i.invoice_date|date:"d-m-Y" }}</td>
+            <td>{% if i.customer %}{{ i.customer.client_name }} <span class="hx-muted">({{ i.customer_id }})</span>{% endif %}</td>
+            <td><span class="sl-badge {% if i.sales_type == 'EMI' %}sl-emi{% else %}sl-nor{% endif %}">{% if i.sales_type == 'EMI' %}EMI{% else %}Cash{% endif %}</span></td>
+            {% if admin %}<td>{{ r.branch }}</td>{% endif %}
+            <td class="sl-num">{{ i.net_amount|floatformat:2|intcomma }}</td>
+            <td class="sl-num">{{ i.total_pay|floatformat:2|intcomma }}</td>
+            <td class="sl-num {% if i.total_due > 0 %}sl-due{% else %}sl-paid{% endif %}">{{ i.total_due|floatformat:2|intcomma }}</td>
+            <td><div class="sl-print">
+              <a href="{{ r.print }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary" title="{{ r.fmt_name }}{% if r.own %} (customer's format){% endif %}"><i class="fas fa-print mr-1"></i>Print</a>
+              <label class="sr-only" for="f{{ i.pk }}">Print as</label>
+              <select id="f{{ i.pk }}" class="custom-select sl-as" data-url="{% url 'pos:invoice_print' i.pk %}">
+                <option value="">as…</option>{% for c, n in formats %}<option value="{{ c }}">{{ n }}</option>{% endfor %}</select>
+            </div></td>
+          </tr>
+        {% endwith %}{% empty %}
+          <tr><td colspan="9" class="hx-empty"><i class="fas fa-inbox"></i>No sales in these dates.</td></tr>
+        {% endfor %}
+        </tbody>
+        {% if rows %}<tfoot><tr class="sl-tot"><td colspan="{% if admin %}5{% else %}4{% endif %}">Total ({{ page.paginator.count }} invoices)</td>
+          <td class="sl-num">{{ tot.n|default:0|floatformat:2|intcomma }}</td><td class="sl-num">{{ tot.p|default:0|floatformat:2|intcomma }}</td>
+          <td class="sl-num">{{ tot.d|default:0|floatformat:2|intcomma }}</td><td></td></tr></tfoot>{% endif %}
+      </table>
+    </div>
+    {% if page.has_other_pages %}<div class="d-flex justify-content-between align-items-center p-2">
+      <span class="hx-muted small">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      <div>{% if page.has_previous %}<a class="btn btn-sm btn-light" href="?{{ keep }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+        {% if page.has_next %}<a class="btn btn-sm btn-light" href="?{{ keep }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}</div></div>{% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+$(document).on('change', '.sl-as', function () {
+  var f = this.value; if (!f) return;
+  window.open($(this).data('url') + '?fmt=' + f, '_blank'); this.value = '';
+});
+</script>{% endblock %}

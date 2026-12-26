@@ -83,8 +83,10 @@ $(function () {
   // ---- fill: a master value brings other values and empty detail lines (Oracle KEY-NEXT-ITEM)
   function setField(el, val) {
     if (!el.length || val === null || val === undefined) return;
+    var label = val;
+    if ($.isArray(val)) { label = val[1]; val = val[0]; }
     if (el.is('select')) {
-      if (!el.find('option').filter(function () { return this.value == String(val); }).length) el.append(new Option(String(val), String(val)));
+      if (!el.find('option').filter(function () { return this.value == String(val); }).length) el.append(new Option(String(label), String(val)));
       el.val(String(val)).trigger('change');
     } else if (el[0]._flatpickr) { el[0]._flatpickr.setDate(val, true); }
     else el.val(val);
@@ -98,6 +100,7 @@ $(function () {
     $.getJSON("{% url 'engine:screen_fill' s.key f %}", { v: val, company: $('#id_company_name').val() || '' }, function (d) {
       $('#fill-info').removeClass('text-danger').text(d.info || '');
       if (d.error) { $('#fill-info').addClass('text-danger').text(d.error); return; }
+      if (d.goto) { location.href = d.goto; return; }
       $.each(d.master || {}, function (name, v) { if (name !== '{{ f }}') setField($('#id_' + name), v); });
       $.each(d.children || {}, function (prefix, rows) {
         var body = $('#blk-' + prefix + ' tbody');
@@ -111,6 +114,55 @@ $(function () {
     }).fail(function () { $('#fill-info').addClass('text-danger').text('Not found'); });
   });
   {% endfor %}
+
+  // ---- line fill: a value picked on a line brings other values of that line (Child.fill)
+  var lineFillUrl = "{% url 'engine:screen_line_fill' s.key 'PFX' 'FLD' %}";
+  $('table[data-linefill]').each(function () {
+    var table = $(this), prefix = this.id.replace(/^blk-/, '');
+    String(table.data('linefill')).split(',').forEach(function (fld) {
+      if (!fld) return;
+      form.on('change', '#' + table.attr('id') + ' tr.s-row .f-' + fld, function () {
+        var row = $(this).closest('tr'), val = $.trim($(this).val() || '');
+        if (!val) return;
+        $.getJSON(lineFillUrl.replace('PFX', prefix).replace('FLD', fld), { v: val }, function (d) {
+          if (d.error) { $('#fill-info').addClass('text-danger').text(d.error); return; }
+          $('#fill-info').removeClass('text-danger').text(d.info || '');
+          $.each(d, function (name, v) { if (name !== 'info' && name !== fld) setField(row.find('.f-' + name), v); });
+          recalc();
+        });
+      });
+    });
+  });
+
+  // ---- barcode scan above a detail block (Child.scan): same product again = quantity + 1
+  var scanUrl = "{% url 'engine:screen_scan' s.key 'PFX' %}";
+  $('.s-scan').on('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); e.stopPropagation();
+    var box = $(this), prefix = box.data('prefix'), code = $.trim(box.val()), msg = $('#scanmsg-' + prefix);
+    if (!code) return;
+    $.getJSON(scanUrl.replace('PFX', prefix), { v: code }, function (d) {
+      box.val('').focus();
+      if (d.error) { msg.attr('class', 's-scanmsg small bad').text(code + ': ' + d.error); return; }
+      var body = $('#blk-' + prefix + ' tbody'), key = d.key, inc = d.inc;
+      var kv = $.isArray(d.row[key]) ? d.row[key][0] : d.row[key];
+      var row = body.find('tr.s-row').filter(function () {
+        return String($(this).find('.f-' + key).val() || '') === String(kv) && !$(this).find('input[name$="-DELETE"]').is(':checked');
+      }).first();
+      if (row.length && inc) {
+        var q = row.find('.f-' + inc); q.val((num(q) + 1).toString()).trigger('input');
+        msg.attr('class', 's-scanmsg small ok').text((d.info || code) + ' — quantity now ' + num(q));
+      } else {
+        row = body.find('tr.s-row').filter(function () { return !$(this).find('.f-' + key).val(); }).first();
+        if (!row.length) row = addRow(prefix);
+        setField(row.find('.f-' + key), d.row[key]);
+        $.each(d.row, function (name, v) { if (name !== key) setField(row.find('.f-' + name), v); });
+        msg.attr('class', 's-scanmsg small ok').text((d.info || code) + ' — added');
+      }
+      row.addClass('s-flash'); setTimeout(function () { row.removeClass('s-flash'); }, 700);
+      recalc();
+    }).fail(function () { box.val(''); msg.attr('class', 's-scanmsg small bad').text(code + ': not found'); });
+  });
 
   // ---- F10 save, Enter = next field
   $(document).on('keydown', function (e) { if (e.key === 'F10') { e.preventDefault(); form.trigger('submit'); } });
