@@ -1,4 +1,4 @@
-# MCTM POS (point of sale + small accounting)
+# POS (point of sale + small accounting)
 
 Django 5.2 + PostgreSQL, same look and tools as the spinning mills ERP (`D:\erp`), but its own database:
 login page, Users, Roles & Rights, audit columns, the screen engine and the compact layout.

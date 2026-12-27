@@ -41,12 +41,18 @@ def app_context(request):
         # only the items the user may open (Administration > Users > Roles & Rights)
         "erp_menu": menu,
         "erp_admin_menu": admin_menu,
-        "application_title": settings.APPLICATION_TITLE,
-        "application_short_title": settings.APPLICATION_SHORT_TITLE,
-        "company_name": settings.COMPANY_NAME,
+        **_app_info(),                  # company / software names and footer: Accounts Settings > Company
         "user_full_name": full_name,
         "user_role": role,
     }
+
+
+def _app_info():
+    try:
+        from core.site_settings import app_info
+        return app_info()
+    except Exception:                    # before migrate
+        return {"application_title": "POS", "application_short_title": "POS", "company_name": "", "app_footer": ""}
 
 
 def _mark_active(tree, request):

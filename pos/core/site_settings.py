@@ -5,8 +5,8 @@ import datetime as dt
 
 LOGIN_FIELDS = [
     # (key, label, default, kind)
-    ("LOGIN_WELCOME", "Welcome title (right side)", "Welcome to MCTM POS", "text"),
-    ("LOGIN_COMPANY", "Company line", "Mosharaf Composite Textile Mills Ltd.", "text"),
+    ("LOGIN_WELCOME", "Welcome title (right side)", "Welcome to {app}", "text"),
+    ("LOGIN_COMPANY", "Company line ({company} = company name)", "{company}", "text"),
     ("LOGIN_TAGLINE", "Small line under it", "POINT OF SALE · ACCOUNTS", "text"),
     ("LOGIN_HEADING", "Form heading", "Sign in", "text"),
     ("LOGIN_HINT", "Text under the heading", "Use your Employee ID and password", "text"),
@@ -16,8 +16,8 @@ LOGIN_FIELDS = [
     ("LOGIN_BUTTON", "Button text", "Login", "text"),
     ("LOGIN_FORGOT", "Help text beside the button", "Forgot password? Ask IT.", "text"),
     ("LOGIN_ERROR", "Wrong login message", "Wrong User ID or password. Please try again.", "text"),
-    ("LOGIN_FOOTER", "Footer ({year} = this year)", "© {year} Mosharaf Composite Textile Mills Ltd.", "text"),
-    ("LOGIN_TAB_TITLE", "Browser tab title", "Sign in | MCTM POS", "text"),
+    ("LOGIN_FOOTER", "Footer ({year} = this year, {company})", "© {year} {company}", "text"),
+    ("LOGIN_TAB_TITLE", "Browser tab title", "Sign in | {app}", "text"),
     ("LOGIN_BG", "Main colour (right side, button)", "#065F46", "color"),
     ("LOGIN_ACCENT", "Accent colour (bar, small line, rings)", "#F59E0B", "color"),
     ("LOGIN_LOGO_WIDTH", "Logo width (px)", "160", "number"),
@@ -44,7 +44,7 @@ def get_many(fields):
 
 def login_settings():
     v = get_many(LOGIN_FIELDS)
-    v["LOGIN_FOOTER"] = v["LOGIN_FOOTER"].replace("{year}", str(dt.date.today().year))
+    v = {k: fill(val) if isinstance(val, str) else val for k, val in v.items()}
     return {k.lower()[6:]: val for k, val in v.items()}     # LOGIN_WELCOME -> welcome
 
 
@@ -63,7 +63,7 @@ def image(key):
 
 # company lines on the accounts reports and vouchers: Administration > Settings > Accounts Settings
 COMPANY_FIELDS = [
-    ("COMPANY_NAME", "Company name", "Mosharaf Composite Textile Mills Ltd.", "text"),
+    ("COMPANY_NAME", "Company name", "Your Company Ltd.", "text"),
     ("COMPANY_PROPRIETOR", "Proprietor / managing director", "", "text"),
     ("COMPANY_ADDRESS", "Address", "", "text"),
     ("COMPANY_MOBILE", "Phone / mobile", "", "text"),
@@ -71,7 +71,30 @@ COMPANY_FIELDS = [
     ("INVOICE_LINE1", "Voucher / invoice line 1", "", "text"),
     ("INVOICE_LINE2", "Voucher / invoice line 2", "", "text"),
     ("INVOICE_LINE3", "Voucher / invoice line 3", "", "text"),
+    ("APP_TITLE", "Software name (browser tab, dashboard, footer)", "POS", "text"),
+    ("APP_SHORT_TITLE", "Short name (top of the menu)", "POS", "text"),
+    ("APP_FOOTER", "Page footer ({company}, {year}, {app}; empty = no footer)", "{company} © {year} · {app}", "text"),
 ]
+
+
+def app_info():
+    """the company and software names on every page, kept in the database (core_app_setting):
+    Administration > Settings > Accounts Settings > Company"""
+    v = get_many(COMPANY_FIELDS)
+    company = v["COMPANY_NAME"] or "Your Company Ltd."
+    app = v["APP_TITLE"] or "POS"
+    footer = fill(v["APP_FOOTER"] or "", company, app)
+    return {"company_name": company, "application_title": app,
+            "application_short_title": v["APP_SHORT_TITLE"] or app, "app_footer": footer}
+
+
+def fill(text, company=None, app=None):
+    """{company}, {app} and {year} in a setting's text"""
+    if company is None or app is None:
+        v = get_many(COMPANY_FIELDS)
+        company = company or v["COMPANY_NAME"] or "Your Company Ltd."
+        app = app or v["APP_TITLE"] or "POS"
+    return (text or "").replace("{company}", company).replace("{app}", app).replace("{year}", str(dt.date.today().year))
 
 
 def company_info():

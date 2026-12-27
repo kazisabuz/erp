@@ -197,7 +197,7 @@
       </div>
     </div>
     <footer class="app-footer">
-      <div class="copyright">{{ company_name }} &copy; {% now "Y" %} &middot; {{ application_title }}</div>
+      {% if app_footer %}<div class="copyright">{{ app_footer }}</div>{% endif %}
     </footer>
   </main>
 </div>

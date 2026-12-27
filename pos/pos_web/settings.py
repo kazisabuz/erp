@@ -116,9 +116,8 @@ LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "login"
 
-APPLICATION_TITLE = env("APPLICATION_TITLE", "MCTM POS")
-APPLICATION_SHORT_TITLE = env("APPLICATION_SHORT_TITLE", "POS")
-COMPANY_NAME = env("COMPANY_NAME", "Mosharaf Composite Textile Mills Ltd.")
+# company / software names and the page footer are kept in the database (core_app_setting):
+# Administration > Settings > Accounts Settings > Company (core/site_settings.py app_info)
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 

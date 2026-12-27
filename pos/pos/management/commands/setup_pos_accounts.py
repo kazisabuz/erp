@@ -20,6 +20,17 @@ class Command(BaseCommand):
         from django.core.management import call_command as _cc
         _cc("install_finance_sql", stdout=self.stdout)     # the accounts SQL functions (fixes included)
         _cc("install_pos_sql", stdout=self.stdout)         # the POS report functions (party statements)
+        # company / software names now live in the database: take them once from .env when not saved yet
+        import os
+
+        from core import site_settings as SS
+        from core.models import AppSetting
+        for key, env_name in (("COMPANY_NAME", "COMPANY_NAME"), ("APP_TITLE", "APPLICATION_TITLE"),
+                              ("APP_SHORT_TITLE", "APPLICATION_SHORT_TITLE")):
+            val = (os.environ.get(env_name) or "").strip()
+            if val and not AppSetting.objects.filter(key=key).exists():
+                SS.save(key, val)
+                self.stdout.write(f"  {key} = {val} (from .env, now kept in the database)")
         # older POS vouchers were saved without the other side's ledger (contra): fill it from the voucher's pair
         with connection.cursor() as c:
             c.execute("""
