@@ -124,6 +124,28 @@ def _child_errors(child, fs):
     return errs
 
 
+def _get_or_explain(request, s, pk):
+    """the record, or back to the list with why it can't be opened (another branch, no branch on the user)"""
+    obj = s.queryset().filter(pk=pk).first()
+    if obj is not None:
+        return obj
+    base = s.model.objects.filter(**s.base_filter) if s.base_filter else s.model.objects.all()
+    other = base.filter(pk=pk).first()
+    if other is None:
+        raise Http404(f"{s.title}: record {pk} does not exist.")
+    from core import branch as B
+    v = B.view_center(request)
+    field = B.scope_field(s.model)
+    where = getattr(other, field.split("__")[0], "") if field and "__" not in field else ""
+    if v == B.NONE:
+        messages.error(request, f"{pk} can't be opened: your user has no branch. An administrator must pick your "
+                                f"employee (of a branch) on Administration > Users.")
+    else:
+        messages.error(request, f"{pk} belongs to another branch ({where or '-'}); you see the records of branch {v} only."
+                       + (" Pick 'All branches' at the top to open it." if B.is_admin(request.user) else ""))
+    return redirect("engine:screen_list", key=s.key)
+
+
 @login_required
 def screen_edit(request, key, pk=None):
     s = _screen(key)
@@ -131,7 +153,9 @@ def screen_edit(request, key, pk=None):
         return group_edit(request, key, pk)
     if s.mode != "master":
         raise Http404
-    obj = get_object_or_404(s.queryset(), pk=pk) if pk else None
+    obj = _get_or_explain(request, s, pk) if pk else None
+    if obj is not None and not isinstance(obj, s.model):
+        return obj                                    # a redirect with the reason
     is_new = obj is None
     if is_new and not s.menu_new and s.mode == "master":       # e.g. approval screens: only existing records
         messages.info(request, f"{s.title}: pick a record from the list.")

@@ -50,7 +50,22 @@ def report(request, key):
         else:
             params[name] = raw or None
             boxes.append({"name": name, "label": label, "kind": "select", "value": raw, "choices": R.choices(kind)})
+    # lists that follow another list (client -> its invoices, group -> its products, branch -> its clients)
+    by_kind = {kind: name for name, _, kind in plist}
+    for b, (name, label, kind) in zip(boxes, plist):
+        parent = by_kind.get(R.FOLLOW.get(kind))
+        if b["kind"] != "select" or not parent:
+            continue
+        b["parent"], b["groups"] = parent, R.groups(kind)
+        b["choices"] = [(v, l, b["groups"].get(str(v), "")) for v, l in b["choices"]]
     result, error = None, ""
+    for b in boxes:                      # an invoice of another client (etc.) is not shown
+        if b.get("parent") and b["value"] and params.get(b["parent"]):
+            g = b["groups"].get(str(b["value"]))
+            if g and str(g) != str(params[b["parent"]]):
+                pb = next(x for x in boxes if x["name"] == b["parent"])
+                error = f"{b['label']} {b['value']} is not of {pb['label'].lower()} {params[b['parent']]}."
+                run = False
     if run:
         try:
             result = spec["fn"](params)
@@ -61,7 +76,7 @@ def report(request, key):
         if b["kind"] == "date" and b["value"]:
             shown.append(f"{b['label']}: {params[b['name']]:%d-%m-%Y}")
         elif b["kind"] == "select" and b["value"]:
-            shown.append(f"{b['label']}: {dict(b['choices']).get(b['value'], b['value'])}")
+            shown.append(f"{b['label']}: {dict((c[0], c[1]) for c in b['choices']).get(b['value'], b['value'])}")
     return render(request, "pos/report.html", {
         "key": key, "spec": spec, "boxes": boxes, "result": result, "error": error, "run": run,
         "shown": " · ".join(shown), "company": site_settings.company_info(), "now": datetime.datetime.now()})
@@ -235,6 +250,10 @@ def sales_settings(request):
                 order.append((pos_no, c))
         SS.save_product_fields([c for _, c in sorted(order)])
         SS.save_receipt(request.POST)
+        SS.save_emi(request.POST)
+        SS.save_memo_check(request.POST)
+        if request.POST.get(SS.COST_KEY) in dict(SS.COST_METHODS):
+            site_settings.save(SS.COST_KEY, request.POST[SS.COST_KEY])
         messages.success(request, "Sales & print settings saved.")
         return redirect("pos:sales_settings")
     hidden = SS.hidden_codes()
@@ -254,5 +273,7 @@ def sales_settings(request):
                                                        "screens": screens, "quick": quick, "pfields": pfields,
                                                        "sample": SS.product_label(sample) if sample else "",
                                                        "receipt": SS.receipt_form(),
+                                                       "cost_methods": SS.COST_METHODS, "cost_method": SS.cost_method(),
+                                                       "emi": SS.emi_defaults(), "emi_rounds": SS.EMI_ROUNDS, "emi_freqs": M.FREQUENCY, "memo_check": SS.memo_check(),
                                                        "last_sale": M.Invoice.objects.filter(tran_type="SL").order_by("-pk")
                                                        .values_list("pk", flat=True).first()})

@@ -125,7 +125,7 @@
 {% if obj %}<form id="delete-form" method="post" action="{% url 'engine:screen_delete' s.key obj.pk %}">{% csrf_token %}</form>{% endif %}
 {% endblock %}
 
-{% block scripts %}{% include "engine/_screen_js.html" %}
+{% block scripts %}{% include "engine/_screen_js.html" %}{% if s.script %}{% include s.script %}{% endif %}
 <script>
 $(function () {
   // a tab holding an error opens by itself

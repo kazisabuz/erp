@@ -30,6 +30,7 @@ SALES = [
         ("Customer Deposit", _s("pos_deposit"), "FRM_DEP_INFO"),
     ], ""),
     ("Sales Reports", [
+        ("Product Profit / Loss", _r("product_profit"), ""),
         ("Product Sales Report", _r("product_sales"), "RPT_SALES"),
         ("Product Return Report", _r("product_return"), "RPT_RETURN"),
         ("Products Application Report", _r("product_application"), "RPT_APPLICATION"),
@@ -123,11 +124,11 @@ ACCOUNTS = [
 ]
 
 HR = [
-    ("Salary Payment", _s("pos_salary"), ""),
+    ("Employees", "url:engine:screen_list|pos_employee", ""),
     ("Advance Salary", _s("pos_salary_advance"), ""),
+    ("Salary Payment", _s("pos_salary"), ""),
     ("Salary Sheet", _r("salary_sheet"), ""),
     ("Advance Salary Statement", _r("salary_advance"), ""),
-    ("Employees", "url:engine:screen_list|pos_employee", ""),
 ]
 
 
@@ -142,35 +143,36 @@ MENU = [
 
 # every setup page is here, under Administration - not in the modules
 SETUP = [
-    ("Products", [
+    # in the order they are needed: a page comes after the pages it picks from
+    ("1. Branches & Employees", [
+        ("Branch Entry", "url:engine:screen_list|pos_center", "FRM_CENTER_INFO"),
+        ("Employee Designation", "url:engine:screen_grid|pos_designation", "designation"),
+        ("Employees Entry", "url:engine:screen_list|pos_employee", "FRM_EMP_INFO"),
+    ], ""),
+    ("2. Accounts", [
+        ("Chart of Accounts (Ledgers)", "url:finance-ledger-create", "FRM_GL_HEAD"),
+        ("Cash & Bank Ledgers", "url:finance-cashnbankledger-createlist", ""),
+        ("Account Types", "url:finance-accounttype-createlist", ""),
+        ("Client Types", "url:finance-clienttype-createlist", ""),
+        ("Client Account Mapping", "url:finance-clientacmap-createlist", ""),
+        ("Transaction Types", "url:finance-trantype-createlist", ""),
+        ("Transaction Type Ledgers", "url:finance-trantypeledger-createlist", ""),
+        ("Charges", "url:finance-charges-createlist", ""),
+    ], ""),
+    ("3. Products", [
         ("Product Group", "url:engine:screen_grid|pos_product_group", ""),
         ("Product Entry", "url:engine:screen_list|pos_product", "FRM_PROD_INFO"),
     ], ""),
-    ("Customers & Sales", [
-        ("New Customer", "url:engine:screen_new|pos_client", "FRM_CLIENT_INFO"),
-        ("Payment Types", "url:engine:screen_grid|pos_payment_type", ""),
-        ("Customer Invoice Format", "url:engine:screen_grid|pos_customer_format", ""),
-    ], ""),
-    ("Suppliers", [
+    ("4. Suppliers", [
         ("Supplier Entry", "url:engine:screen_list|pos_supplier", "supplier"),
     ], ""),
-    ("Branches & Employees", [
-        ("Branch Entry", "url:engine:screen_list|pos_center", "FRM_CENTER_INFO"),
-        ("Employees Entry", "url:engine:screen_list|pos_employee", "FRM_EMP_INFO"),
-        ("Employee Designation", "url:engine:screen_grid|pos_designation", "designation"),
+    ("5. Customers & Sales", [
+        ("Payment Types", "url:engine:screen_grid|pos_payment_type", ""),
+        ("New Customer", "url:engine:screen_new|pos_client", "FRM_CLIENT_INFO"),
+        ("Customer Invoice Format", "url:engine:screen_grid|pos_customer_format", ""),
     ], ""),
-    ("Memo Books", [
+    ("6. Memo Books", [
         ("Book Entry", "url:engine:screen_grid|pos_book", "FRM_BOOK_INFO"),
-    ], ""),
-    ("Accounts", [
-        ("Chart of Accounts (Ledgers)", "url:finance-ledger-create", "FRM_GL_HEAD"),
-        ("Account Types", "url:finance-accounttype-createlist", ""),
-        ("Transaction Types", "url:finance-trantype-createlist", ""),
-        ("Transaction Type Ledgers", "url:finance-trantypeledger-createlist", ""),
-        ("Cash & Bank Ledgers", "url:finance-cashnbankledger-createlist", ""),
-        ("Client Types", "url:finance-clienttype-createlist", ""),
-        ("Client Account Mapping", "url:finance-clientacmap-createlist", ""),
-        ("Charges", "url:finance-charges-createlist", ""),
     ], ""),
 ]
 

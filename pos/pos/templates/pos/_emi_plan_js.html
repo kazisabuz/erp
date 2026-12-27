@@ -1,0 +1,85 @@
+{% load pos_tags %}
+<script>
+/* EMI plan: give the no. of installments and the frequency. The installment amount (a display field) is
+   (total - down payment) / installments, rounded up; the first date is the sale date + 1 day / 7 days / 1 month.
+   The same sum is made again on save (pos/emi.py fill_plans), so the schedule always matches. */
+$(function () {
+  var D = {% emi_defaults_json %};
+  var saleTotal = {% if obj %}{{ obj.net_amount|default:0|stringformat:".2f" }}{% else %}0{% endif %};
+  var saleDown = {% if obj %}{{ obj.total_pay|default:0|stringformat:".2f" }}{% else %}0{% endif %};
+  var BN = '০১২৩৪৫৬৭৮৯';
+  var num = function (el) {
+    var s = String($(el).val() || '').replace(/[০-৯]/g, function (c) { return BN.indexOf(c); }).replace(/[^0-9.\-]/g, '');
+    return parseFloat(s) || 0;
+  };
+  var plan = $('#blk-plan'), lines = $('#blk-lines');
+  if (!plan.length) return;
+
+  function financed() {
+    var total = saleTotal;
+    if (lines.length) {                       // EMI sale: the product lines as they are typed
+      total = 0;
+      lines.find('tbody tr.s-row').each(function () {
+        var r = $(this);
+        if (r.find('input[name$="-DELETE"]').is(':checked')) return;
+        total += num(r.find('.f-quantity')) * num(r.find('.f-rate')) * (1 - num(r.find('.f-discount_rate')) / 100);
+      });
+    }
+    var down = $('#id_total_pay').length ? num($('#id_total_pay')) : saleDown;
+    return Math.max(total - down, 0);
+  }
+  function rows() {
+    return plan.find('tbody tr.s-row').filter(function () { return !$(this).find('input[name$="-DELETE"]').is(':checked'); });
+  }
+  function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function firstDate(freq) {
+    var s = $('#id_invoice_date').val(); if (!s) return '';
+    var d = new Date(s + 'T00:00:00'); if (isNaN(d)) return '';
+    if (freq === 'M') {
+      var day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1);
+      d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+    } else d.setDate(d.getDate() + (freq === 'D' ? 1 : 7));
+    return ymd(d);
+  }
+  function setVal(el, v) {
+    el.data('busy', 1);
+    if (el[0] && el[0]._flatpickr) el[0]._flatpickr.setDate(v, false); else el.val(v);
+    el.trigger('change');
+    el.removeData('busy');
+  }
+  function prime(r) {                          // a new line: the default no. of installments and frequency
+    var n = r.find('.f-installments');
+    if (r.find('input[name$="-id"]').val()) return;
+    if (!n.val() || n.val() === '1') n.val(D.installments);
+    if (!r.find('.f-frequency').val() || n.val() == D.installments) r.find('.f-frequency').val(D.frequency);
+  }
+  function fill() {
+    var all = 0;
+    rows().each(function () { all += parseInt($(this).find('.f-installments').val(), 10) || 0; });
+    var per = all ? Math.ceil(financed() / all / D.round) * D.round : 0;
+    rows().each(function () {
+      var r = $(this), n = parseInt(r.find('.f-installments').val(), 10) || 0, a = r.find('.f-repay_amount');
+      var v = n && per ? per.toFixed(2) : '';
+      if (a.val() !== v) setVal(a, v);
+      var fd = r.find('.f-from_date');
+      if (n && fd.length && !fd.val()) setVal(fd, firstDate(r.find('.f-frequency').val() || D.frequency));
+    });
+  }
+
+  rows().each(function () { prime($(this)); });
+  plan.on('change', '.f-from_date', function () { if (!$(this).data('busy')) $(this).data('typed', !!$(this).val()); });
+  plan.on('change input', '.f-installments, .f-frequency', function () {
+    var r = $(this).closest('tr'), fd = r.find('.f-from_date');
+    if ($(this).is('.f-frequency') && !fd.data('typed')) setVal(fd, firstDate($(this).val()));
+    fill();
+  });
+  $('#screen-form').on('change input', '#id_total_pay, #id_invoice_date, #blk-lines input, #blk-lines select', function () { setTimeout(fill, 0); });
+  $(document).on('click', '.add-row', function () {
+    var isPlan = $(this).data('prefix') === 'plan';
+    setTimeout(function () { if (isPlan) prime(rows().last()); fill(); }, 30);
+  });
+  $('#blk-lines').closest('form').on('keydown', '.s-scan', function () { setTimeout(fill, 400); });
+  setTimeout(fill, 0);
+  $(window).on('load', fill);
+});
+</script>

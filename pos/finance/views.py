@@ -638,7 +638,9 @@ def finance_choice_branchlist(request):
     from core.branch import is_admin
     if not is_admin(request.user):           # a normal user: only their own branch
         list_data = list_data.filter(branch_code=request.session.get('branch_code'))
-    return render(request, 'finance/finance-choice-branchlist.html', {'list_data': list_data})
+    # the Cash & Bank report (its SQL function takes 0 = every branch) also offers All branches to an administrator
+    all_branches = is_admin(request.user) and "finance-report-cashnbank" in request.META.get("HTTP_REFERER", "")
+    return render(request, 'finance/finance-choice-branchlist.html', {'list_data': list_data, 'all_branches': all_branches})
 
 
 def finance_choice_accountslist(request):

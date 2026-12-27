@@ -5,7 +5,7 @@ import re
 from django.contrib import messages
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, HttpResponse
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import cache_control
 
@@ -34,7 +34,9 @@ def login_logo(request):
     img = SS.image(SS.LOGIN_LOGO)
     if img and img.data:
         return HttpResponse(bytes(img.data), content_type=img.content_type or "image/png")
-    raise Http404                     # no logo uploaded yet: the page hides the picture
+    # no logo uploaded yet: the company logo that comes with the program
+    from django.templatetags.static import static
+    return redirect(static("assets/images/kahs-logo.png"))
 
 
 def _can(user):
@@ -63,7 +65,7 @@ def login_setting(request):
         if f:
             ctype = (getattr(f, "content_type", "") or "").lower()
             if ctype not in IMAGE_TYPES:
-                errs.append("Logo: use a PNG, JPG, GIF or WEBP picture.")
+                errs.append("Logo: use a PNG, JPG, GIF or WEBP picture (SVG is not taken; save it as PNG first).")
             elif f.size > MAX_LOGO:
                 errs.append("Logo: the picture is larger than 2 MB.")
         if errs:
@@ -77,7 +79,8 @@ def login_setting(request):
                     "data": f.read(), "content_type": f.content_type, "name": f.name[:150]})
             elif request.POST.get("remove_logo"):
                 AppImage.objects.filter(key=SS.LOGIN_LOGO).delete()
-            messages.success(request, "Login page saved. Open the preview to see it.")
+            messages.success(request, ("Login page and new logo saved." if f else "Login page saved.")
+                             + " Open the preview to see it.")
             return redirect("login_setting")
     img = SS.image(SS.LOGIN_LOGO)
     fields = [{"key": k, "label": lbl, "value": vals[k], "default": d, "kind": kind} for k, lbl, d, kind in SS.LOGIN_FIELDS]

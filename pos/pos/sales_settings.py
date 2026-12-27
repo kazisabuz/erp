@@ -283,3 +283,55 @@ def save_receipt(post):
             site_settings.save(k, "1" if post.get(k) else "0")
         elif k in post:
             site_settings.save(k, post.get(k, "").strip())
+
+
+# ------------------------------------------------------------------ costing method (product cost & profit)
+
+COST_METHODS = [("FIFO", "FIFO - first in, first out"), ("AVG", "Weighted average"),
+                ("SERIAL", "Specific identification by serial no (others FIFO)")]
+COST_KEY = "POS_COST_METHOD"
+
+
+def cost_method():
+    v = site_settings.get_many([(COST_KEY, "", "FIFO", "text")])[COST_KEY]
+    return v if v in dict(COST_METHODS) else "FIFO"
+
+
+# --------------------------------------------------------------- EMI: defaults of a new plan, installment rounding
+EMI_FIELDS = [("POS_EMI_INSTALLMENTS", "Default no. of installments", "12", "text"),
+              ("POS_EMI_FREQUENCY", "Default frequency", "M", "text"),
+              ("POS_EMI_ROUND", "Round installment up to", "1", "text")]
+EMI_ROUNDS = [("1", "1 Tk (whole taka)"), ("5", "5 Tk"), ("10", "10 Tk"), ("50", "50 Tk"), ("100", "100 Tk")]
+
+
+def emi_defaults():
+    v = site_settings.get_many(EMI_FIELDS)
+    n = v["POS_EMI_INSTALLMENTS"]
+    f = v["POS_EMI_FREQUENCY"]
+    r = v["POS_EMI_ROUND"]
+    return {"installments": int(n) if str(n).isdigit() and 0 < int(n) <= 360 else 12,
+            "frequency": f if f in ("D", "W", "M") else "M",
+            "round": int(r) if r in dict(EMI_ROUNDS) else 1}
+
+
+def save_emi(post):
+    n = (post.get("POS_EMI_INSTALLMENTS") or "").strip()
+    if n.isdigit() and 0 < int(n) <= 360:
+        site_settings.save("POS_EMI_INSTALLMENTS", n)
+    if post.get("POS_EMI_FREQUENCY") in ("D", "W", "M"):
+        site_settings.save("POS_EMI_FREQUENCY", post["POS_EMI_FREQUENCY"])
+    if post.get("POS_EMI_ROUND") in dict(EMI_ROUNDS):
+        site_settings.save("POS_EMI_ROUND", post["POS_EMI_ROUND"])
+
+
+# --------------------------------------------------------------- memo numbers of payment receipts / deposits
+MEMO_CHECK_KEY = "POS_MEMO_BOOK_CHECK"
+
+
+def memo_check():
+    """Y = a receipt's memo no. must be a leaf of a memo book issued to the branch (Memo Book Issue)"""
+    return site_settings.get_many([(MEMO_CHECK_KEY, "", "N", "text")])[MEMO_CHECK_KEY] == "Y"
+
+
+def save_memo_check(post):
+    site_settings.save(MEMO_CHECK_KEY, "Y" if post.get(MEMO_CHECK_KEY) else "N")

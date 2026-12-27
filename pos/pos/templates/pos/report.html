@@ -26,8 +26,8 @@
     <form method="get" class="hx-filter"><input type="hidden" name="run" value="1">
       {% for b in boxes %}<div class="hx-f" style="flex:1 1 180px;max-width:280px"><label for="p-{{ b.name }}">{{ b.label }}</label>
         {% if b.kind == "date" %}<input type="date" id="p-{{ b.name }}" name="{{ b.name }}" value="{{ b.value }}" class="form-control">
-        {% else %}<select id="p-{{ b.name }}" name="{{ b.name }}" class="custom-select" data-lov="1"{% if b.locked %} disabled{% endif %}>{% if not b.locked %}<option value="">All</option>{% endif %}
-          {% for v, l in b.choices %}<option value="{{ v }}"{% if v|stringformat:"s" == b.value %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>{% endif %}
+        {% else %}<select id="p-{{ b.name }}" name="{{ b.name }}" class="custom-select f-{{ b.name }}" data-lov="1"{% if b.parent %} data-parent="{{ b.parent }}"{% endif %}{% if b.locked %} disabled{% endif %}>{% if not b.locked %}<option value="">All</option>{% endif %}
+          {% for c in b.choices %}<option value="{{ c.0 }}"{% if c.2 %} data-group="{{ c.2 }}"{% endif %}{% if c.0|stringformat:"s" == b.value %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}</select>{% endif %}
       </div>{% endfor %}
       <button class="btn btn-primary"><i class="fas fa-play mr-1"></i>Show</button>
     </form>

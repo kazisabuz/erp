@@ -74,6 +74,10 @@ def can_see(center_code, req=None):
     return v == "" or (v != NONE and str(center_code or "") == v)
 
 
+# rows of these models without a branch (center '0' / empty) are shared by all branches
+SHARED_WHEN_UNSET = {"sales.clients"}
+
+
 def scope_field(model):
     return SCOPED.get(model._meta.label_lower)
 
@@ -84,7 +88,12 @@ def scope(qs, req=None):
     if not field:
         return qs
     v = view_center(req)
-    return qs if v == "" else qs.filter(**{field: v})
+    if v == "":
+        return qs
+    if qs.model._meta.label_lower in SHARED_WHEN_UNSET:      # e.g. a customer with no branch: every branch sees it
+        from django.db.models import Q
+        return qs.filter(Q(**{field: v}) | Q(**{f"{field}__in": ("", "0")}) | Q(**{f"{field}__isnull": True}))
+    return qs.filter(**{field: v})
 
 
 # ------------------------------------------------------------------ centers as accounts branches

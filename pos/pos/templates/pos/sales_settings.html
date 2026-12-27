@@ -35,6 +35,29 @@
       <p class="hx-muted small mt-2 mb-0">Date, client, products, quantity and rate are always shown. A field that is off keeps its default (empty, 0).</p>
     </div></section>
     {% endfor %}
+    <section class="hx-card"><h2>Product cost (profit)</h2><div class="hx-card-b">
+      <div class="ss-row"><label for="POS_COST_METHOD" class="mb-0">Costing method</label>
+        <select id="POS_COST_METHOD" name="POS_COST_METHOD" class="custom-select" style="max-width:260px">
+          {% for c, n in cost_methods %}<option value="{{ c }}"{% if c == cost_method %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+      <p class="hx-muted small mt-2 mb-0"><b>FIFO</b>: a sale takes the oldest stock's purchase price first (stock bought at 100, then at 110:
+        the first units sold cost 100). <b>Weighted average</b>: every purchase re-averages the cost of all stock in hand
+        (100 and 110 → about 105). Used for the cost of each sale (accounts) and the Product Profit / Loss report.</p>
+    </div></section>
+    <section class="hx-card"><h2>EMI plan</h2><div class="hx-card-b">
+      <div class="ss-row"><label for="POS_EMI_INSTALLMENTS" class="mb-0">Default no. of installments</label>
+        <input type="number" min="1" max="360" id="POS_EMI_INSTALLMENTS" name="POS_EMI_INSTALLMENTS" value="{{ emi.installments }}" class="form-control" style="max-width:120px"></div>
+      <div class="ss-row"><label for="POS_EMI_FREQUENCY" class="mb-0">Default frequency</label>
+        <select id="POS_EMI_FREQUENCY" name="POS_EMI_FREQUENCY" class="custom-select" style="max-width:200px">
+          {% for c, n in emi_freqs %}<option value="{{ c }}"{% if c == emi.frequency %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+      <div class="ss-row"><label for="POS_EMI_ROUND" class="mb-0">Round installment up to</label>
+        <select id="POS_EMI_ROUND" name="POS_EMI_ROUND" class="custom-select" style="max-width:200px">
+          {% for c, n in emi_rounds %}<option value="{{ c }}"{% if c == emi.round|stringformat:"d" %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+      <p class="hx-muted small mt-2 mb-0">A new EMI plan starts with these. The installment amount is (total - down payment) / installments,
+        rounded up; the last installment is that much less, so the schedule adds up to the amount due exactly.</p>
+      <label class="ss-check mt-2"><input type="checkbox" name="POS_MEMO_BOOK_CHECK" value="1"{% if memo_check %} checked{% endif %}>
+        Payment Receive: the memo no. must be from a memo book issued to the branch (Memo Book Issue)</label>
+      <p class="hx-muted small mb-0">Off: any memo no. is taken (each one once); left empty, the next number is given on save.</p>
+    </div></section>
     <section class="hx-card"><h2>Product search &amp; name</h2><div class="hx-card-b">
       <p class="hx-muted small mb-2">Tick the fields joined for product search, and give their order. The same fields, in this order,
         show the product in every product list and search result (joined with " - ").</p>

@@ -488,6 +488,51 @@ def supplier_statement(p):
     return _statement("fn_pos_supplier_statement", p.get("supplier"), p, "Cr", "Dr")
 
 
+# ------------------------------------------------------------------ product profit / loss (PostgreSQL function)
+
+def product_profit(p):
+    """profit per product for the period: net sales (after discounts and returns) - cost of sales (FIFO or
+    weighted average) - damaged stock; plus the stock left and its value. Data: fn_pos_product_profit."""
+    from django.db import connection
+
+    from . import sales_settings as SS
+    method = p.get("method") or SS.cost_method()
+    sql = ("SELECT product_code, product_name, group_name, sold_qty, net_sales, cost_of_sales, gross_profit, margin_pct,"
+           " ret_qty, dmg_qty, dmg_cost, net_profit, close_qty, close_value FROM fn_pos_product_profit(%s, %s, %s, %s, %s)")
+    args = [p.get("from_date"), p.get("to_date"), p.get("center"),
+            int(p["product"]) if str(p.get("product") or "").isdigit() else None, method]
+    try:
+        with connection.cursor() as c:
+            c.execute(sql, args)
+            data = c.fetchall()
+    except Exception:
+        install_sql()
+        with connection.cursor() as c:
+            c.execute(sql, args)
+            data = c.fetchall()
+    rows = []
+    for code, name, grp, sq, ns, cs, gp, mg, rq, dq, dc, np_, cq, cv in data:
+        if p.get("group") and str(grp or "") != str(p["group"]) and not str(p["group"]).isdigit():
+            continue
+        rows.append({"code": code, "name": name, "group": grp or "", "qty": sq or 0, "sales": ns or 0, "cost": cs or 0,
+                     "gross": gp or 0, "margin": f"{mg:.2f}%" if mg is not None else "", "ret": rq or 0,
+                     "dmg": dc or 0, "net": np_ or 0, "stock": cq or 0, "value": cv or 0})
+    if p.get("group") and str(p["group"]).isdigit():
+        names = set(M.ProductGroup.objects.filter(pk=p["group"]).values_list("group_name", flat=True))
+        rows = [r for r in rows if r["group"] in names]
+    tot = _totals(rows, ["qty", "sales", "cost", "gross", "ret", "dmg", "net", "stock", "value"])
+    if tot.get("sales"):
+        tot["margin"] = f"{_d(tot['gross']) * 100 / _d(tot['sales']):.2f}%"
+    return {"columns": [("code", "ID", "text"), ("name", "Product", "text"), ("group", "Group", "text"),
+                        ("qty", "Sold Qty", "num"), ("sales", "Net Sales", "num"), ("cost", "Cost of Sales", "num"),
+                        ("gross", "Gross Profit", "num"), ("margin", "Margin", "text"), ("ret", "Returned", "num"),
+                        ("dmg", "Damage Cost", "num"), ("net", "Net Profit", "num"), ("stock", "Stock Left", "num"),
+                        ("value", "Stock Value", "num")],
+            "rows": rows, "totals": tot,
+            "note": f"Costing: {dict(SS.COST_METHODS)[method]}. Net sales = sales after discount less returns. "
+                    "Net profit = gross profit less the cost of damaged stock."}
+
+
 NO_CENTER = {"book_stock", "book_purchase"}     # head office books: not per branch
 
 REPORTS = OrderedDict([
@@ -509,6 +554,9 @@ REPORTS = OrderedDict([
                       "fn": salary_sheet, "landscape": True}),
     ("salary_advance", {"title": "Advance Salary Statement", "oracle": "", "params": [P_FROM, P_TO, P_EMPLOYEE],
                         "fn": salary_advance}),
+    ("product_profit", {"title": "Product Profit / Loss", "oracle": "",
+                        "params": [P_FROM, P_TO, P_GROUP, P_PRODUCT, ("method", "Costing method", "method")],
+                        "fn": product_profit, "landscape": True}),
     ("customer_statement", {"title": "Customer Account Statement", "oracle": "", "params": [P_CUSTOMER, P_FROM, P_TO],
                             "fn": customer_statement}),
     ("supplier_statement", {"title": "Supplier Account Statement", "oracle": "", "params": [P_SUPPLIER, P_FROM, P_TO],
@@ -563,9 +611,31 @@ def choices(kind):
         return [(c.center_code, str(c)) for c in M.Center.objects.all()]
     if kind == "book":
         return [(str(b.pk), str(b)) for b in M.Book.objects.all()]
+    if kind == "method":
+        from . import sales_settings as SS
+        return SS.COST_METHODS
     if kind == "sheet":
         return [(str(s.sheet_no), f"{s.sheet_no} - {s.salary_month:%B %Y}") for s in scope(M.SalarySheet.objects.all())[:200]]
     if kind == "sale":
         return [(i.invoice_no, f"{i.invoice_no} {i.customer.client_name if i.customer_id else ''}")
                 for i in scope(M.Invoice.objects.filter(tran_type="SL")).select_related("customer").order_by("-invoice_date")[:3000]]
     return []
+
+
+# a parameter list that follows another one on the same report: kind -> parent kind. Picking the client shows
+# only that client's invoices, the group only its products, the branch only its clients.
+FOLLOW = {"sale": "customer", "product": "group", "customer": "center"}
+
+
+def groups(kind):
+    """{option value: parent value} of a following list (see FOLLOW)"""
+    if kind == "sale":
+        return {i: c or "" for i, c in scope(M.Invoice.objects.filter(tran_type="SL"))
+                .values_list("invoice_no", "customer_id")}
+    if kind == "product":
+        return {str(p): str(g or "") for p, g in M.Product.objects.values_list("pk", "group_id")}
+    if kind == "customer":
+        from sales.models import Clients
+        return {c: (b or "") for c, b in scope(Clients.objects.filter(client_id__startswith="C"))
+                .values_list("client_id", "center_code") if b not in ("0",)}
+    return {}

@@ -65,6 +65,15 @@ def ledgers():
     return out
 
 
+def _money_ledger(code, g):
+    """cash / bank / mobile ledger of a payment type for money paid out or refunded (a deposit is not money: cash)"""
+    try:
+        _, gl, kind = payment(code)
+        return g["cash"] if kind == "D" else gl
+    except ValueError:
+        return g["cash"]
+
+
 def payment(code):
     """(PaymentType or None, ledger code, kind) of a payment type code; unknown codes are Cash"""
     from .models import PaymentType
@@ -136,6 +145,28 @@ def party_account(request, kind, client_id, name="", address="", phone=""):
 
 # ------------------------------------------------------------------ vouchers
 
+def _contra_ledgers(legs):
+    """the other side's ledger of each voucher line (cash & bank and ledger reports name it, e.g. "Suppliers"):
+    the POS adds lines in pairs (debit + credit), so a line's partner is the other line of its pair, else the
+    first line on the other side"""
+    from finance.models import Accounts_Balance
+    acs = {r for k, r, *_ in legs if k == "ac"}
+    ledger = dict(Accounts_Balance.objects.filter(account_number__in=acs).values_list("account_number", "account_ledger_code"))
+
+    def gl(leg):
+        k, r = leg[0], leg[1]
+        return r if k == "gl" else (ledger.get(r) or "0")
+    out = []
+    for i, leg in enumerate(legs):
+        j = i ^ 1
+        if j < len(legs) and legs[j][2] != leg[2]:
+            out.append(gl(legs[j]))
+        else:
+            other = next((x for x in legs if x[2] != leg[2]), None)
+            out.append(gl(other) if other else "0")
+    return out
+
+
 def post(request, tran_date, narration, legs, tran_type="POS", document="", branch=None):
     """legs: [("gl", ledger code, "D"/"C", amount, text) or ("ac", account number, "D"/"C", amount, text)].
     Returns the batch number. Raises ValueError (the save is rolled back) when the accounts refuse it."""
@@ -155,10 +186,11 @@ def post(request, tran_date, narration, legs, tran_type="POS", document="", bran
         raise ValueError(f"Voucher not balanced (debit {dr}, credit {cr}).")
     user, session_branch = _user(request)
     branch = branch or session_branch
+    contra = _contra_ledgers(legs)
     details = [{"account_number": r if k == "ac" else "0", "account_phone": None, "tran_gl_code": r if k == "gl" else "0",
-                "contra_gl_code": "0", "tran_debit_credit": dc, "tran_amount": a,
+                "contra_gl_code": contra[i], "tran_debit_credit": dc, "tran_amount": a,
                 "tran_document_number": document or None, "transaction_narration": (t or narration)[:200]}
-               for k, r, dc, a, t in legs]
+               for i, (k, r, dc, a, t) in enumerate(legs)]
     master = {"branch_code": branch, "center_code": "0", "app_user_id": user, "tran_type": tran_type[:13],
               "tran_date": tran_date, "master_narration": narration[:200], "transaction_screen": SCREEN}
     with transaction.atomic():
@@ -230,7 +262,8 @@ def invoice_legs(request, inv):
         sup = party_account(request, "supplier", inv.supplier_id)
         legs += [("gl", g["inventory"], "D", net, f"Purchase {no}"), ("ac", sup, "C", net, f"Purchase {no}")]
         if pay:
-            legs += [("ac", sup, "D", pay, f"Paid for purchase {no}"), ("gl", g["cash"], "C", pay, f"Paid for purchase {no}")]
+            legs += [("ac", sup, "D", pay, f"Paid for purchase {no}"),
+                     ("gl", _money_ledger(inv.payment_type, g), "C", pay, f"Paid for purchase {no}")]
     elif inv.tran_type == "SL":
         c = inv.customer
         cus = party_account(request, "customer", c.client_id, c.client_name, c.client_present_address, c.client_phone)
@@ -250,7 +283,7 @@ def invoice_legs(request, inv):
         if cost and g["cogs"]:
             legs += [("gl", g["inventory"], "D", cost, f"Stock back {no}"), ("gl", g["cogs"], "C", cost, f"Stock back {no}")]
         if pay:
-            legs += [("ac", cus, "D", pay, f"Refund {no}"), ("gl", g["cash"], "C", pay, f"Refund {no}")]
+            legs += [("ac", cus, "D", pay, f"Refund {no}"), ("gl", _money_ledger(inv.payment_type, g), "C", pay, f"Refund {no}")]
     elif inv.tran_type == "PR":
         sup = party_account(request, "supplier", inv.supplier_id)
         legs += [("ac", sup, "D", net, f"Purchase return {no}"), ("gl", g["inventory"], "C", net, f"Purchase return {no}")]

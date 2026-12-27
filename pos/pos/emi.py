@@ -30,16 +30,52 @@ def first_date(sale_date, freq):
     return nth_date(sale_date, freq, 1)
 
 
+def financed(invoice):
+    """what the installments pay: the sale total less the down payment"""
+    return max(Decimal(invoice.net_amount or 0) - Decimal(invoice.total_pay or 0), Decimal(0))
+
+
+def round_up(x, step):
+    step = Decimal(step or 1)
+    return (Decimal(x) / step).to_integral_value(rounding="ROUND_CEILING") * step
+
+
+def fill_plans(invoice):
+    """a plan line with no installment amount gets one: (sale total - down payment - the other lines' fixed
+    amounts) / its installments, rounded up (Sales & Print Settings > EMI); first date and last date filled too"""
+    from .sales_settings import emi_defaults
+    plans = list(invoice.emi_plans.order_by("plan_no"))
+    auto = plans                       # the installment amount is always worked out (a display field)
+    if auto:
+        fixed = sum(Decimal(p.repay_amount) * int(p.installments or 0) for p in plans if p not in auto)
+        n = sum(int(p.installments or 0) for p in auto)
+        per = round_up(max(financed(invoice) - fixed, Decimal(0)) / n, emi_defaults()["round"]) if n else Decimal(0)
+        for p in auto:
+            p.repay_amount = per
+    for p in plans:
+        p.from_date = p.from_date or first_date(invoice.invoice_date, p.frequency)
+        p.expiry_date = nth_date(p.from_date, p.frequency, max(int(p.installments or 1) - 1, 0))
+    return plans
+
+
 def build(invoice):
-    from .models import EmiSchedule
+    from .models import EmiPlan, EmiSchedule
+    plans = fill_plans(invoice)
     EmiSchedule.objects.filter(invoice=invoice).delete()
     rows, no = [], 0
-    for plan in invoice.emi_plans.order_by("plan_no"):
-        start = plan.from_date or first_date(invoice.invoice_date, plan.frequency)
+    for plan in plans:
         for k in range(int(plan.installments or 0)):
             no += 1
-            rows.append(EmiSchedule(invoice=invoice, plan=plan, inst_no=no, due_date=nth_date(start, plan.frequency, k),
-                                    amount=plan.repay_amount))
+            rows.append(EmiSchedule(invoice=invoice, plan=plan, inst_no=no,
+                                    due_date=nth_date(plan.from_date, plan.frequency, k), amount=plan.repay_amount))
+    # rounding up leaves the total a little over: the last installment is that much less
+    over = sum(Decimal(r.amount) for r in rows) - financed(invoice)
+    if rows and Decimal(0) < over < Decimal(rows[-1].amount):
+        rows[-1].amount = Decimal(rows[-1].amount) - over
+    for p in plans:
+        tot = sum(Decimal(r.amount) for r in rows if r.plan is p)
+        EmiPlan.objects.filter(pk=p.pk).update(repay_amount=p.repay_amount, from_date=p.from_date,
+                                               expiry_date=p.expiry_date, total_repay=tot)
     EmiSchedule.objects.bulk_create(rows)
     allocate(invoice)
     return len(rows)

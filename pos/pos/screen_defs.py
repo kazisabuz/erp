@@ -26,6 +26,7 @@ from engine.screens import Child, Screen, dec, next_number, register
 from . import accounting as A
 from . import models as M
 from . import emi as EMI
+from . import sales_settings as SS
 from . import stock as ST
 
 POS = "POS"
@@ -123,6 +124,21 @@ def _lov_payment(with_deposit=True):
 def _pay_kind(code):
     return M.PaymentType.objects.filter(code=code or "C").values_list("kind", flat=True).first() or "C"
 
+
+def _invoice_parties(tran_type, field):
+    """{invoice no: client id / supplier id}: an invoice list follows the client (supplier) of the form"""
+    def f():
+        from core import branch as B
+        return {n: str(p or "") for n, p in B.scope(M.Invoice.objects.filter(tran_type=tran_type)).values_list("invoice_no", field)}
+    return f
+
+
+# the invoice lists of the entry pages show only the invoices of the client / supplier chosen on the page
+S.LOV_PARENT.update({
+    "application": ("customer", _invoice_parties("AP", "customer_id")),
+    "sale": ("customer", _invoice_parties("SL", "customer_id")),
+    "purchase": ("supplier_id", _invoice_parties("PH", "supplier_id")),
+})
 
 S.LOVS.update({
     "center": _lov_center, "gl": _lov_gl,
@@ -452,8 +468,70 @@ def refresh_invoice(inv):
     return inv
 
 
+def apply_costing(inv):
+    """cost of each line that takes stock out (sale, damage, transfer out), by the costing method of
+    Sales & Print Settings (FIFO or weighted average) - the accounts' cost of goods sold then matches the
+    Product Profit / Loss report. The cost comes from the PostgreSQL function fn_pos_unit_cost."""
+    if inv.tran_type not in ("SL", "DM", "TO"):
+        return
+    from django.db import connection
+
+    from . import sales_settings as SS
+    from .reports import install_sql
+    method = SS.cost_method()
+    qty = {}
+    for ln in inv.lines.all():
+        qty[ln.product_id] = qty.get(ln.product_id, Decimal(0)) + dec(ln.quantity)
+    sql = "SELECT fn_pos_unit_cost(%s, %s, %s, %s, %s, %s)"
+    matched = set()
+    if method == "SERIAL":
+        # a line with a serial no costs what that unit was bought for; the other lines go FIFO
+        for ln in inv.lines.all():
+            if not (ln.serial_no or "").strip():
+                continue
+            cost = _sql_value("SELECT fn_pos_serial_cost(%s, %s, %s)", [ln.product_id, ln.serial_no, ln.quantity])
+            if cost is not None:
+                M.InvoiceLine.objects.filter(pk=ln.pk).update(cost_rate=cost)
+                qty[ln.product_id] -= dec(ln.quantity)
+                matched.add(ln.pk)
+    for pid, q in qty.items():
+        if q <= 0:
+            continue
+        args = [pid, inv.center_code, inv.invoice_date, q, method, inv.pk]
+        try:
+            with connection.cursor() as c:
+                try:
+                    c.execute(sql, args)
+                except Exception:
+                    install_sql()                        # first use: the function is not there yet
+                    c.execute(sql, args)
+                unit = c.fetchone()[0]
+        except Exception:
+            continue                                     # keep the purchase price already on the line
+        if unit is not None:
+            M.InvoiceLine.objects.filter(invoice=inv, product_id=pid).exclude(pk__in=matched).update(cost_rate=unit)
+
+
+def _sql_value(sql, args):
+    from django.db import connection
+
+    from .reports import install_sql
+    try:
+        with connection.cursor() as c:
+            try:
+                c.execute(sql, args)
+            except Exception:
+                install_sql()
+                c.execute(sql, args)
+            row = c.fetchone()
+            return row[0] if row else None
+    except Exception:
+        return None
+
+
 def _invoice_after_save(obj, request, is_new):
     refresh_invoice(obj)
+    apply_costing(obj)
     if obj.tran_type == "PH":
         # the product's purchase price = its last purchase rate (cost of later sales and damages)
         for ln in obj.lines.all():
@@ -577,38 +655,45 @@ def _sale_clean(form, sets, obj, rows):
     return errs
 
 
-def _emi_sale_clean(form, sets, obj, rows):
-    errs = _sale_clean(form, sets, obj, rows)
-    plans = _rows(sets["plan"]) if "plan" in sets else []
+def _plan_errors(sets):
+    plans = [p for p in (_rows(sets["plan"]) if "plan" in sets else [])]
     if not plans:
-        errs.append("Give the EMI plan (installment amount, weekly / monthly, number of installments).")
+        return ["Give the EMI plan: no. of installments and weekly / monthly (the amount is worked out)."]
+    errs = []
     for p in plans:
-        if int(p.get("installments") or 0) <= 0 or dec(p.get("repay_amount")) <= 0:
-            errs.append("EMI plan: installment amount and number of installments must be more than 0.")
+        if int(p.get("installments") or 0) <= 0:
+            errs.append("EMI plan: no. of installments must be more than 0.")
+        if dec(p.get("repay_amount")) < 0:
+            errs.append("EMI plan: the installment amount can not be less than 0.")
     return errs
 
 
-def _plan_from(r):
-    """first installment date: given, or the sale date + 1 day (daily) / 7 days (weekly) / 1 month (monthly)"""
-    if r.from_date:
-        return r.from_date
-    return EMI.first_date(r.invoice.invoice_date, r.frequency)
+def _emi_sale_clean(form, sets, obj, rows):
+    errs = _sale_clean(form, sets, obj, rows)
+    errs += _plan_errors(sets)
+    net = sum(dec(r.get("quantity")) * dec(r.get("rate")) * (1 - dec(r.get("discount_rate")) / 100) for r in rows)
+    if not errs and net - dec(form.cleaned_data.get("total_pay")) <= 0:
+        errs.append("Nothing is left for installments (the down payment covers the total): use Cash Sale.")
+    return errs
+
+
+def _emi_setup_clean(form, sets, obj):
+    return _plan_errors(sets)
 
 
 def _plan_child():
     return Child(
         model=M.EmiPlan, prefix="plan", title="EMI plan (installments)", parent_key="id", link="invoice_id",
-        fields=["repay_amount", "frequency", "installments", "from_date"],
-        labels={"repay_amount": "Installment Amount", "frequency": "Frequency", "installments": "No. of Installments",
-                "from_date": "First Installment On"},
+        fields=["installments", "frequency", "from_date", "repay_amount"],
+        labels={"installments": "No. of Installments", "frequency": "Frequency", "from_date": "First Installment On",
+                "repay_amount": "Installment Amount"},
         choices={"frequency": M.FREQUENCY}, defaults={"frequency": "M"},
         calc={"total": ("Total Repay", "v('repay_amount')*v('installments')")},
-        required=["repay_amount", "installments"], auto_id="plan_no",
-        store={"from_date": _plan_from,
-               "total_repay": lambda r: dec(r.repay_amount) * int(r.installments or 0),
-               "expiry_date": lambda r: EMI.nth_date(_plan_from(r), r.frequency, max(int(r.installments or 1) - 1, 0))},
-        note="Daily, weekly or monthly: the schedule (one line per installment and due date) is made on save. "
-             "First installment empty = sale date + 1 day / 7 days / 1 month.")
+        required=["installments"], auto_id="plan_no", display=["repay_amount"],
+        store={"total_repay": lambda r: dec(r.repay_amount) * int(r.installments or 0)},
+        note="Give the no. of installments and the frequency: the installment amount ((total - down payment) / "
+             "installments, rounded up), the first date (sale date + 1 day / 7 days / 1 month) and the schedule are "
+             "made by themselves.")
 
 
 def _schedule_child():
@@ -682,6 +767,7 @@ register(
     _invoice_screen("pos_purchase", "Product Purchase Form", "FRM_PURCHASE_INFO.fmx", "PH", party="supplier",
                     price="purchase_price", extra_master=["reference_no", "total_pay"],
                     labels={"reference_no": "Supplier Bill No", "total_pay": "Paid Now"},
+                    line_fields=("serial_no",),          # serial no(s) of the units, comma separated
                     icon="fas fa-truck-loading",
                     note="Due bills are paid later with Transaction Entry (Purchase Bill)."),
     _invoice_screen("pos_damage", "Product Damage Form", "FRM_DAMAGE_INFO.fmx", "DM", party="supplier",
@@ -690,6 +776,7 @@ register(
 )
 # a purchase line costs what it was bought for
 S.get("pos_purchase").children[0].store["cost_rate"] = lambda r: r.rate
+S.get("pos_emi_sale").script = "pos/_emi_plan_js.html"      # installment amount / first date filled as you type
 
 
 # --------------------------------------------------------------------------- purchase return (stock back to a supplier)
@@ -751,7 +838,8 @@ register(Screen(
     badge="invoice_no", badge_label="Sale",
     readonly=[("Total", lambda o: f"{o.net_amount:,.2f}"), ("Down payment", lambda o: f"{o.total_pay:,.2f}"),
               ("Due", lambda o: f"{o.total_due:,.2f}")],
-    children=[_plan_child(), _schedule_child()], after_save=_build_schedule,
+    children=[_plan_child(), _schedule_child()], after_save=_build_schedule, clean=_emi_setup_clean,
+    script="pos/_emi_plan_js.html",
     links=[("EMI Sale", "fas fa-calendar-check", lambda o: reverse("engine:screen_edit", args=["pos_emi_sale", o.pk]), False),
            ("Print", "fas fa-print", lambda o: reverse("pos:invoice_print", args=[o.pk]))],
     list_columns=[("Sale", "invoice_no"), ("Date", "invoice_date"), ("Client", "customer__client_name"),
@@ -763,6 +851,16 @@ register(Screen(
 
 
 # --------------------------------------------------------------------------- EMI receive
+
+def _next_memo(model):
+    """a memo no. left empty: the next number (1, 2, 3 ...) after the highest one used"""
+    best = 0
+    for v in model.objects.exclude(memo_no=None).values_list("memo_no", flat=True):
+        v = str(v).strip()
+        if v.isdigit():
+            best = max(best, int(v))
+    return str(best + 1)
+
 
 def _emi_receive_clean(form, sets, obj):
     cd = form.cleaned_data
@@ -781,7 +879,9 @@ def _emi_receive_clean(form, sets, obj):
             -d.amount for d in M.Deposit.objects.filter(source="EMI", memo_no=memo).exclude(memo_no=""))
         if dec(cd.get("amount")) + dec(cd.get("penalty")) > bal:
             errs.append(f"The client's deposit balance is {bal:,.2f}: not enough.")
-    if memo and not ST.memo_issued(center, memo):
+    if memo and M.EmiReceive.objects.filter(memo_no=memo).exclude(pk=obj.pk if obj else None).exists():
+        errs.append(f"Memo No {memo} is used already.")
+    if memo and SS.memo_check() and not ST.memo_issued(center, memo):
         errs.append(f"Given memo number {memo} does not exist in the memo books issued to branch {center}.")
     if dec(cd.get("amount")) <= 0 and dec(cd.get("penalty")) <= 0:
         errs.append("Give the amount received.")
@@ -823,13 +923,26 @@ def _emi_receive_after_delete(obj):
     transaction.on_commit(lambda: [(refresh_invoice(i), EMI.allocate(i)) for i in M.Invoice.objects.filter(pk=pk)])
 
 
+def _receive_sales(form):
+    """the Sale list of Payment Receive: sales with something due (and the one already on the record), each
+    marked with its client so the list shows only the chosen client's sales"""
+    from django.db.models import Q
+    from core import branch as B
+    cur = getattr(form.instance, "invoice_id", None)
+    qs = B.scope(M.Invoice.objects.filter(tran_type="SL")).filter(Q(total_due__gt=0) | Q(pk=cur)) \
+        .select_related("customer").order_by("-invoice_date", "-invoice_no")
+    form.fields["invoice"].label_from_instance = lambda i: (
+        f"{i.invoice_no}  {i.invoice_date:%d-%m-%Y}  {'EMI' if i.sales_type == 'EMI' else 'Cash'}  due {i.total_due:,.2f}")
+    return qs, {str(pk): str(c or "") for pk, c in qs.values_list("pk", "customer_id")}
+
+
 def _emi_customer_fill(value, request):
     from sales.models import Clients
     c = Clients.objects.filter(pk=value).first()
     if not c:
         return {"error": "Client not found"}
-    sales = M.Invoice.objects.filter(customer=c, tran_type="SL", sales_type="EMI", payment_status="I")
-    first = sales.order_by("invoice_date").first()
+    sales = M.Invoice.objects.filter(customer=c, tran_type="SL", total_due__gt=0)
+    first = sales.order_by("-sales_type", "invoice_date").first()        # EMI sales first, then sales with due
     info = ", ".join(f"{s.invoice_no} due {s.total_due:,.2f}" for s in sales[:5]) or "no running EMI sale"
     out = {"master": {} if _my_center() else {"center_code": c.center_code or ""}, "info": f"{c.client_name}: {info}"}
     if first:
@@ -849,11 +962,12 @@ register(Screen(
             "memo_no": "Memo No", "amount": "Amount Received", "penalty": "Penal Charges", "entered_by": "Received By",
             "payment_type": "Payment Type", "payment_ref": "Trx ID / Ref No"},
     lov={"center_code": "center", "entered_by": "employee", "payment_type": "payment"},
-    required=["entry_date", "customer", "invoice", "memo_no"],
-    numbers={"day_serial": lambda o: next_number(M.EmiReceive, "day_serial", entry_date=o.entry_date)},
+    required=["entry_date", "customer", "invoice"],
+    numbers={"day_serial": lambda o: next_number(M.EmiReceive, "day_serial", entry_date=o.entry_date),
+             "memo_no": lambda o: _next_memo(M.EmiReceive)},
     badge="memo_no", badge_label="Memo",
     initial=lambda r: {"entry_date": datetime.date.today(), "entered_by": _my_employee(), "payment_type": "C"},
-    fill={"customer": _emi_customer_fill},
+    fill={"customer": _emi_customer_fill}, follow={"invoice": ("customer", _receive_sales)},
     clean=_emi_receive_clean, warn=_emi_receive_warn,
     after_save=_emi_receive_after_save, after_delete=_emi_receive_after_delete,
     readonly=[("Accounts voucher", lambda o: f"{o.voucher_batch} ({o.voucher_date:%d-%m-%Y})" if o.voucher_batch else "-")],
@@ -1404,6 +1518,7 @@ def _transfer_in(obj):
 
 def _transfer_after_save(obj, request, is_new):
     refresh_invoice(obj)
+    apply_costing(obj)
     A.post_invoice(request, obj)
     ti = _transfer_in(obj)
     if ti is None:

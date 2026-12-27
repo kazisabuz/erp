@@ -1,4 +1,5 @@
 <option value="">----------</option>
+{% if all_branches %}<option value="0">0 - All branches</option>{% endif %}
 {% for data in list_data %}
 <option value="{{ data.branch_code }}">{{ data.branch_code }} - {{ data.branch_name|default_if_none:"" }}</option>
 {% endfor %}

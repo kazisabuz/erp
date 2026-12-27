@@ -20,6 +20,23 @@ class Command(BaseCommand):
         from django.core.management import call_command as _cc
         _cc("install_finance_sql", stdout=self.stdout)     # the accounts SQL functions (fixes included)
         _cc("install_pos_sql", stdout=self.stdout)         # the POS report functions (party statements)
+        # older POS vouchers were saved without the other side's ledger (contra): fill it from the voucher's pair
+        with connection.cursor() as c:
+            c.execute("""
+                WITH r AS (
+                  SELECT id, branch_code, transaction_date, batch_number, tran_gl_code, tran_debit_credit,
+                         ROW_NUMBER() OVER (PARTITION BY branch_code, transaction_date, batch_number ORDER BY id) - 1 AS rn
+                    FROM finance_transaction_details
+                   WHERE tran_type LIKE 'POS%%'
+                     AND batch_number IN (SELECT batch_number FROM finance_transaction_details
+                                           WHERE tran_type LIKE 'POS%%' AND COALESCE(contra_gl_code, '0') = '0'))
+                UPDATE finance_transaction_details d SET contra_gl_code = p.tran_gl_code
+                  FROM r me JOIN r p ON p.branch_code = me.branch_code AND p.transaction_date = me.transaction_date
+                                    AND p.batch_number = me.batch_number AND p.rn = (me.rn # 1)
+                                    AND p.tran_debit_credit <> me.tran_debit_credit
+                 WHERE d.id = me.id AND COALESCE(d.contra_gl_code, '0') = '0'""")
+            if c.rowcount:
+                self.stdout.write(f"  other-side ledger filled on {c.rowcount} old POS voucher lines")
         # the accounts posting functions do not fill center_code: give every finance table a default '0'
         with connection.cursor() as c:
             c.execute("""SELECT table_name FROM information_schema.columns

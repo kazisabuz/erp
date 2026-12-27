@@ -85,7 +85,7 @@ def _link_groups(form, lovs):
         if name not in form.fields or kind not in LOV_PARENT:
             continue
         parent_kind, groups = LOV_PARENT[kind]
-        parent = by_kind.get(parent_kind)
+        parent = by_kind.get(parent_kind) or (parent_kind if parent_kind in form.fields else None)
         if not parent:
             continue
         f = form.fields[name]
@@ -211,6 +211,10 @@ class Screen:
     blank_open: bool = False                         # entry screen: opens empty; saved records only by Find / search
     # links of a saved record in the header (e.g. Print invoice): [(label, icon, fn(obj) -> url[, new tab])]
     links: list = field(default_factory=list)
+    script: str = ""                                 # a template with this screen's own page script (e.g. EMI plan fill)
+    # a list that follows another field of the form: field -> (parent field, fn(form) -> (queryset or None,
+    # {option value: parent value})). Picking the parent shows only its options (e.g. the client's sales).
+    follow: dict = field(default_factory=dict)
 
     def queryset(self):
         qs = self.model.objects.filter(**self.base_filter) if self.base_filter else self.model.objects.all()
@@ -404,6 +408,24 @@ def master_form_class(screen):
                         and n not in screen.lov and n not in screen.choices:
                     fld.widget = forms.Textarea(attrs={"rows": 2})
             _apply(self, screen.lov, screen.choices, screen.labels, screen.required, self.instance)
+            for n, (parent, fn) in screen.follow.items():
+                fld = self.fields.get(n)
+                if fld is None:
+                    continue
+                qs, groups = fn(self)
+                if qs is not None and hasattr(fld, "queryset"):
+                    fld.queryset = qs
+                fld.widget = GroupSelect(groups, parent, attrs=dict(fld.widget.attrs), choices=fld.choices)
+            # a number with a default (down payment, paid now, discount ...) may be left empty: it is then 0
+            self._num_defaults = {}
+            for n in names:
+                fld, mf = self.fields.get(n), self._meta.model._meta.get_field(n)
+                if fld is None or n in screen.required or not isinstance(
+                        mf, (dj.DecimalField, dj.IntegerField, dj.FloatField)) or not mf.has_default():
+                    continue
+                fld.required = False
+                self._num_defaults[n] = mf.get_default()
+
             _time_on_init(self, screen.model, names)
             for n in screen.display:              # display item: shown, never typed; the number is given on save
                 fld = self.fields.get(n)
@@ -415,6 +437,9 @@ def master_form_class(screen):
 
         def clean(self):
             data = _time_on_clean(self, screen.model, super().clean())
+            for n, d in getattr(self, "_num_defaults", {}).items():
+                if n in data and data[n] is None:
+                    data[n] = d
             for n, v in list(data.items()):
                 fld = self._meta.model._meta.get_field(n) if n in names else None
                 if fld is not None and getattr(fld, "max_length", None) and isinstance(v, str) and not fld.is_relation:
