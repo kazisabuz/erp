@@ -140,11 +140,23 @@
       <div class="qs-msg" id="msg" role="status"></div>
       <div class="qs-card qs-cartbox">
         <table class="qs-table">
-          <thead><tr><th class="c-no" style="width:34px">#</th><th>Product</th><th style="text-align:center;width:150px">Qty</th>
+          <thead><tr><th class="c-no" style="width:34px">#</th><th>Product</th><th style="text-align:center;width:{% if shop.shop_type == "TILES" %}230{% else %}150{% endif %}px">Qty{% if shop.shop_type == "TILES" %} (ctn + pcs){% endif %}</th>
             <th class="c-rate" style="text-align:right;width:110px">Rate</th><th style="text-align:right;width:130px">Amount</th><th style="width:44px"><span class="sr">Remove</span></th></tr></thead>
           <tbody id="cart"></tbody>
         </table>
         <div id="empty" style="padding:44px;text-align:center;color:#7B8794">Scan a product to start the sale.</div>
+      </div>
+      <div id="room" class="qs-card" hidden style="border:1px solid #F4A62A;background:#FFFBEB;padding:10px 14px">
+        <div style="font-weight:700;color:#7A4B00" id="room-title">Room size</div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:6px">
+          <label style="margin:0;font-size:12.5px;font-weight:600;color:#52606D">Length (ft)<br><input id="room-l" inputmode="decimal" class="form-control" style="width:100px"></label>
+          <label style="margin:0;font-size:12.5px;font-weight:600;color:#52606D">Width (ft)<br><input id="room-w" inputmode="decimal" class="form-control" style="width:100px"></label>
+          <label style="margin:0;font-size:12.5px;font-weight:600;color:#52606D">or Area (sft)<br><input id="room-a" inputmode="decimal" class="form-control" style="width:110px"></label>
+          <label style="margin:0;font-size:12.5px;font-weight:600;color:#52606D">Wastage %<br><input id="room-x" inputmode="decimal" class="form-control" style="width:80px" value="{{ shop.wastage|floatformat:'-2' }}"></label>
+          <div id="room-res" style="flex:1;min-width:200px;font-size:14px"></div>
+          <button type="button" class="btn btn-success" id="room-ok">Use</button>
+          <button type="button" class="btn btn-light" id="room-x-btn">Close</button>
+        </div>
       </div>
       <div class="qs-keys" style="font-size:12.5px;color:#616E7C">Enter = add · F2 = scan box · F4 = customer · F8 = paid · F10 = save &amp; print · Esc = clear</div>
     </div>
@@ -210,9 +222,13 @@ $(function () {
   function csrf() { var m = document.cookie.match(/(^|;)\s*csrftoken=([^;]+)/); return m ? decodeURIComponent(m[2]) : ''; }
   function msg(text, ok) { $('#msg').removeClass('err ok').addClass(text ? (ok ? 'ok' : 'err') : '').text(text || ''); }
 
+  // Tiles (Application Settings): a tile line is ctn + pcs at a rate per sft; quantity = pieces
+  function pcsOf(c) { return c.tile ? (c.ctn || 0) * (c.ppc || 0) + (c.pcs || 0) : c.qty; }
+  function sftOf(c) { return Math.round(pcsOf(c) * c.spp * 100) / 100; }
+  function amt(c) { return c.tile ? Math.round(sftOf(c) * c.sft_rate * 100) / 100 : c.rate * c.qty; }
   function totals() {
     var sub = 0, items = 0;
-    cart.forEach(function (c) { sub += c.rate * c.qty; items += c.qty; });
+    cart.forEach(function (c) { c.qty = pcsOf(c); sub += amt(c); items += c.qty; });
     var disc = Math.min(Math.max(num($('#disc').val()), 0), sub), total = sub - disc, paid = num($('#paid').val());
     $('#t-items, #m-items').text(items); $('#t-sub').text(fmt(sub)); $('#t-total, #m-total').text(fmt(total));
     var d = paid - total;
@@ -223,6 +239,16 @@ $(function () {
   function draw() {
     var h = '';
     cart.forEach(function (c, i) {
+      if (c.tile) {
+        h += '<tr><td class="c-no" style="color:#7B8794">' + (i + 1) + '</td><td><div style="font-weight:600">' + esc(c.name) + ' <span style="font-weight:400;color:#7B8794">' + esc(c.size) + (c.grade ? ' · ' + esc(c.grade) : '') + '</span></div>' +
+          '<div style="font-size:12.5px;color:#7B8794">' + pcsOf(c) + ' pcs = <b style="color:#064E3B">' + sftOf(c).toFixed(2) + ' sft</b> · stock ' + esc(c.stock_text) + '</div></td>' +
+          '<td style="text-align:center;white-space:nowrap"><input data-ctn="' + i + '" value="' + (c.ctn || 0) + '" inputmode="decimal" aria-label="Cartons" style="width:52px;text-align:center;border:1px solid #CBD2D9;border-radius:6px;height:36px"> <small>ctn</small> ' +
+          '<input data-pcs="' + i + '" value="' + (c.pcs || 0) + '" inputmode="decimal" aria-label="Pieces" style="width:52px;text-align:center;border:1px solid #CBD2D9;border-radius:6px;height:36px"> <small>pcs</small> ' +
+          '<button type="button" data-room="' + i + '" class="btn btn-sm btn-outline-warning" style="height:36px">Room</button></td>' +
+          '<td class="c-rate" style="text-align:right">' + fmt(c.sft_rate) + '<small>/sft</small></td><td style="text-align:right;font-weight:700;color:#064E3B">' + fmt(amt(c)) + '</td>' +
+          '<td><button type="button" class="qs-rm" data-rm="' + i + '" aria-label="Remove line">✕</button></td></tr>';
+        return;
+      }
       h += '<tr><td class="c-no" style="color:#7B8794">' + (i + 1) + '</td><td><div style="font-weight:600">' + esc(c.name) + (c.model ? ' <span style="font-weight:400;color:#7B8794">' + esc(c.model) + '</span>' : '') +
         '</div><div style="font-size:12.5px;color:#7B8794">' + esc(c.barcode || c.code) + ' · stock ' + c.stock + ' ' + esc(c.unit) + '</div></td>' +
         '<td style="text-align:center"><div class="qs-qty"><button type="button" data-i="' + i + '" data-d="-1" aria-label="Less">−</button>' +
@@ -234,6 +260,16 @@ $(function () {
   }
   function add(p) {
     var c = cart.find(function (x) { return x.id === p.id; });
+    if (p.tile) {                                  // a tile: one more carton (pieces if it has no carton size)
+      var t = c || $.extend({}, p, { ctn: 0, pcs: 0, qty: 0 });
+      var byCtn = (p.ppc || 0) > 0, next = pcsOf(t) + (byCtn ? p.ppc : 1);
+      if (next > p.stock) { msg(p.name + ': only ' + p.stock_text + ' in stock.'); beep(); return; }
+      if (byCtn) { t.ctn = (t.ctn || 0) + 1; } else { t.pcs = (t.pcs || 0) + 1; }
+      t.stock = p.stock; t.stock_text = p.stock_text;
+      if (!c) cart.push(t);
+      msg(''); draw(); $('#scan').val('').focus(); $('#pick').prop('hidden', true);
+      return;
+    }
     var qty = (c ? c.qty : 0) + 1;
     if (qty > p.stock) { msg(p.name + ': only ' + p.stock + ' in stock.'); beep(); return; }
     if (c) { c.qty = qty; c.stock = p.stock; } else { cart.push($.extend({}, p, { qty: 1 })); }
@@ -248,7 +284,7 @@ $(function () {
       if (enter && d.exact && d.items.length) { add(d.items[0]); return; }
       if (!d.items.length) { $('#pick').html('<div style="padding:10px 12px;color:#7B8794">No product found for “' + esc(q) + '”.</div>').prop('hidden', false); if (enter) beep(); return; }
       var h = '';
-      d.items.forEach(function (p, i) { h += '<button type="button" data-j="' + i + '" class="' + (i ? '' : 'on') + '"><b>' + esc(p.label || p.name) + '</b> <span style="float:right">' + fmt(p.rate) + ' · stock ' + p.stock + '</span></button>'; });
+      d.items.forEach(function (p, i) { h += '<button type="button" data-j="' + i + '" class="' + (i ? '' : 'on') + '"><b>' + esc(p.label || p.name) + (p.tile ? ' ' + esc(p.size) : '') + '</b> <span style="float:right">' + (p.tile ? fmt(p.sft_rate) + '/sft · stock ' + esc(p.stock_text) : fmt(p.rate) + ' · stock ' + p.stock) + '</span></button>'; });
       $('#pick').html(h).prop('hidden', false).data('items', d.items);
     });
   }
@@ -267,7 +303,39 @@ $(function () {
     var c = cart[$(this).data('i')], q = num(this.value);
     if (q <= 0) q = 1; if (q > c.stock) { msg(c.name + ': only ' + c.stock + ' in stock.'); q = c.stock; }
     c.qty = q; draw();
-  }).on('click', 'button[data-rm]', function () { cart.splice($(this).data('rm'), 1); draw(); $('#scan').focus(); });
+  }).on('change', 'input[data-ctn], input[data-pcs]', function () {
+    var isCtn = $(this).is('[data-ctn]'), c = cart[$(this).data(isCtn ? 'ctn' : 'pcs')], v = Math.max(num(this.value), 0);
+    var old = isCtn ? c.ctn : c.pcs;
+    if (isCtn) c.ctn = v; else c.pcs = v;
+    if (pcsOf(c) > c.stock) { msg(c.name + ': only ' + c.stock_text + ' in stock.'); if (isCtn) c.ctn = old; else c.pcs = old; }
+    else if (pcsOf(c) <= 0) { msg(c.name + ': give cartons or pieces.'); if (isCtn) c.ctn = old; else c.pcs = old; }
+    else msg('');
+    draw();
+  }).on('click', 'button[data-room]', function () { openRoom($(this).data('room')); })
+    .on('click', 'button[data-rm]', function () { cart.splice($(this).data('rm'), 1); $('#room').prop('hidden', true); draw(); $('#scan').focus(); });
+
+  // room size -> pieces (+ wastage), rounded up; shown as ctn + pcs
+  var roomLine = null;
+  function roomCalc() {
+    var c = cart[roomLine]; if (!c) return null;
+    var area = num($('#room-a').val()) || num($('#room-l').val()) * num($('#room-w').val());
+    var need = area * (1 + num($('#room-x').val()) / 100), pcs = need > 0 ? Math.ceil(need / c.spp - 1e-9) : 0;
+    var ctn = c.ppc > 0 ? Math.floor(pcs / c.ppc) : 0, lp = pcs - ctn * (c.ppc || 0);
+    $('#room-res').html(area > 0 ? 'Area <b>' + area.toFixed(2) + ' sft</b> + wastage = ' + need.toFixed(2) + ' sft → <b>' + pcs + ' pcs = ' + ctn + ' ctn ' + lp + ' pcs</b> (' + (Math.round(pcs * c.spp * 100) / 100).toFixed(2) + ' sft)' : 'Give length and width, or the area.');
+    return { ctn: ctn, pcs: lp, total: pcs };
+  }
+  function openRoom(i) {
+    roomLine = i; var c = cart[i];
+    $('#room-title').text('Room size for ' + c.name + ' ' + c.size + ' (' + c.ppc + ' pcs/ctn, ' + c.spp.toFixed(4) + ' sft/pc)');
+    $('#room-l, #room-w, #room-a').val(''); $('#room').prop('hidden', false); roomCalc(); $('#room-l').focus();
+  }
+  $('#room-l, #room-w, #room-a, #room-x').on('input', roomCalc);
+  $('#room-ok').on('click', function () {
+    var r = roomCalc(), c = cart[roomLine]; if (!r || !r.total) return;
+    if (r.total > c.stock) { msg(c.name + ': ' + r.total + ' pcs needed, only ' + c.stock_text + ' in stock.'); return; }
+    c.ctn = r.ctn; c.pcs = r.pcs; msg(''); draw(); $('#room').prop('hidden', true); $('#scan').focus();
+  });
+  $('#room-x-btn').on('click', function () { $('#room').prop('hidden', true); });
 
   // customer search
   $('#cust').on('focus', function () { if (!customer) this.select(); }).on('input', function () {
@@ -303,7 +371,7 @@ $(function () {
   $('.qs-quick').on('click', 'button', function () { var q = $(this).data('q'); $('#paid').val(q === 'exact' ? totals().total.toFixed(2) : q); totals(); });
   $('#disc, #paid').on('input', totals).on('focus', function () { this.select(); });
 
-  function clearAll() { cart = []; $('#disc').val(0); $('#paid').val(0); $('#ref').val(''); walkIn(); setPay($('#pays button[data-code="C"]').get(0) || $('#pays button').get(0)); draw(); $('#scan').val('').focus(); }
+  function clearAll() { cart = []; $('#room').prop('hidden', true); $('#disc').val(0); $('#paid').val(0); $('#ref').val(''); walkIn(); setPay($('#pays button[data-code="C"]').get(0) || $('#pays button').get(0)); draw(); $('#scan').val('').focus(); }
   $('#clear').on('click', function () { if (!cart.length || confirm('Clear this sale?')) { clearAll(); msg(''); } });
 
   function save() {
@@ -315,7 +383,7 @@ $(function () {
     saving = true; $('#save').prop('disabled', true).text('Saving…'); $('#m-save').prop('disabled', true).text('Saving…');
     $.ajax({ url: URL_SAVE, type: 'POST', contentType: 'application/json', headers: { 'X-CSRFToken': csrf() },
       data: JSON.stringify({ customer: customer ? customer.id : '', discount: t.disc, paid: t.paid, payment_type: pay.code,
-        payment_ref: $.trim($('#ref').val()), lines: cart.map(function (c) { return { id: c.id, qty: c.qty }; }) }) })
+        payment_ref: $.trim($('#ref').val()), lines: cart.map(function (c) { return c.tile ? { id: c.id, ctn: c.ctn || 0, pcs: c.pcs || 0 } : { id: c.id, qty: c.qty }; }) }) })
       .done(function (d) {
         if (!d.ok) { msg(d.error); beep(); return; }
         window.open(d.receipt + '?print=1&paid=' + t.paid, '_blank', 'width=420,height=640');

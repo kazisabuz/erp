@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Application Settings{% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}
+<style>
+  .as-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: .75rem; }
+  .as-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .as-type { display: block; border: 2px solid #CBD2D9; border-radius: 10px; padding: 12px 14px; cursor: pointer; margin: 0; }
+  .as-type input { accent-color: #047857; width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
+  .as-type b { font-size: 15px; color: #064E3B; }
+  .as-type small { display: block; color: #52606D; margin-top: 4px; line-height: 1.4; }
+  .as-type:has(input:checked) { border-color: #047857; background: #ECFDF5; }
+  .as-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 6px 0; border-top: 1px solid var(--hx-row); }
+  .as-row:first-of-type { border-top: 0; }
+  .as-row label { margin: 0; }
+  .as-row input[type=text] { max-width: 320px; }
+</style>{% endblock %}
+{% block content %}
+<div class="hx">
+  <header class="hx-head">
+    <div class="hx-ttl"><h1 class="hx-title">Application Settings</h1>
+      <div class="hx-crumb">Administration › Settings: what kind of shop this POS runs, and the software's own names.</div></div>
+  </header>
+  {% if messages %}{% for m in messages %}<div class="alert alert-success py-2">{{ m }}</div>{% endfor %}{% endif %}
+  <form method="post">{% csrf_token %}
+  <div class="as-grid">
+    <section class="hx-card"><h2>Shop type</h2><div class="hx-card-b">
+      <div class="as-types" role="radiogroup" aria-label="Shop type">
+        <label class="as-type"><input type="radio" name="POS_SHOP_TYPE" value="GENERAL"{% if shop.shop_type == "GENERAL" %} checked{% endif %}><b>General</b>
+          <small>Barcode, quantity, unit (Pcs, Kg, Ltr …), rate. The pages as they are today.</small></label>
+        <label class="as-type"><input type="radio" name="POS_SHOP_TYPE" value="TILES"{% if shop.shop_type == "TILES" %} checked{% endif %}><b>Tiles</b>
+          <small>Product size, pieces per carton, grade and price per sft. Sales and purchases in Ctn + Pcs with Total sft;
+            POS Sale works out tiles from the room size; memos show Size, Ctn, Pcs, Sft, Rate/sft.</small></label>
+      </div>
+      <div class="as-row mt-2"><label for="POS_TILE_WASTAGE">Tiles: default wastage % (room size on POS Sale)</label>
+        <input type="number" min="0" max="50" step="0.5" id="POS_TILE_WASTAGE" name="POS_TILE_WASTAGE" value="{{ shop.wastage|floatformat:'-2' }}" class="form-control" style="max-width:110px"></div>
+      <p class="hx-muted small mt-2 mb-0">In Tiles mode a product without a size is still sold by quantity (e.g. sanitary items, adhesive).
+        Stock is always kept in pieces, so stock, profit and Accounts reports are not changed by switching.</p>
+    </div></section>
+
+    <section class="hx-card"><h2>Software name</h2><div class="hx-card-b">
+      {% for key, label, val in names %}<div class="as-row"><label for="{{ key }}">{{ label }}</label>
+        <input type="text" id="{{ key }}" name="{{ key }}" value="{{ val }}" class="form-control" maxlength="200"></div>{% endfor %}
+      <p class="hx-muted small mt-2 mb-0">The company name, address and invoice lines are on Company &amp; Accounts Settings.</p>
+    </div></section>
+  </div>
+  <div class="mt-3"><button type="submit" class="btn btn-primary"><i class="fas fa-save mr-1"></i>Save</button></div>
+  </form>
+</div>
+{% endblock %}

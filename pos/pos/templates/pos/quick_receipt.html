@@ -60,9 +60,12 @@
     <tbody>
     {% for l in lines %}<tr>{% if rs.show_sl %}<td>{{ forloop.counter }}</td>{% endif %}
       <td>{{ l.product.product_name }}{% if rs.show_model and l.product.model_no %} {{ l.product.model_no }}{% endif %}{% if rs.show_code %} [{{ l.product.product_code }}]{% endif %}</td>
-      <td class="n">{{ l.rate|floatformat:2|intcomma }}</td>
-      <td class="n">{{ l.quantity|floatformat:-2 }}{% if rs.show_unit %} {{ l.unit }}{% endif %}</td>
+      {% if l.tile %}<td class="n">{{ l.sft_rate|floatformat:2|intcomma }}/sft</td>
+      <td class="n">{{ l.t_ctn|floatformat:-2 }}c {{ l.t_pcs|floatformat:-2 }}p</td>
+      {% else %}<td class="n">{{ l.rate|floatformat:2|intcomma }}</td>
+      <td class="n">{{ l.quantity|floatformat:-2 }}{% if rs.show_unit %} {{ l.unit }}{% endif %}</td>{% endif %}
       <td class="n">{{ l.total_price|floatformat:2|intcomma }}</td></tr>
+      {% if l.tile %}<tr class="sub"><td colspan="{% if rs.show_sl %}5{% else %}4{% endif %}">&nbsp;&nbsp;{{ l.t_size }}{% if l.product.grade %} · {{ l.product.grade }}{% endif %} · {{ l.sft|floatformat:2|intcomma }} sft</td></tr>{% endif %}
       {% if rs.show_itemdisc and l.total_discount %}<tr class="sub"><td colspan="{% if rs.show_sl %}4{% else %}3{% endif %}" class="n">less discount</td><td class="n">-{{ l.total_discount|floatformat:2|intcomma }}</td></tr>{% endif %}
     {% endfor %}
     </tbody>
@@ -71,7 +74,7 @@
     <tbody>
     {% for l in lines %}
       <tr><td colspan="2">{% if rs.show_sl %}{{ forloop.counter }}. {% endif %}{{ l.product.product_name }}{% if rs.show_model and l.product.model_no %} {{ l.product.model_no }}{% endif %}{% if rs.show_code %} [{{ l.product.product_code }}]{% endif %}</td></tr>
-      <tr class="sub"><td>&nbsp;&nbsp;{{ l.quantity|floatformat:-2 }}{% if rs.show_unit %} {{ l.unit }}{% endif %} × {{ l.rate|floatformat:2|intcomma }}{% if rs.show_itemdisc and l.total_discount %} − {{ l.total_discount|floatformat:2|intcomma }}{% endif %}</td>
+      <tr class="sub"><td>&nbsp;&nbsp;{% if l.tile %}{{ l.t_size }} · {{ l.t_ctn|floatformat:-2 }} ctn {{ l.t_pcs|floatformat:-2 }} pcs = {{ l.sft|floatformat:2|intcomma }} sft × {{ l.sft_rate|floatformat:2|intcomma }}{% else %}{{ l.quantity|floatformat:-2 }}{% if rs.show_unit %} {{ l.unit }}{% endif %} × {{ l.rate|floatformat:2|intcomma }}{% endif %}{% if rs.show_itemdisc and l.total_discount %} − {{ l.total_discount|floatformat:2|intcomma }}{% endif %}</td>
         <td class="n">{{ l.total_price|floatformat:2|intcomma }}</td></tr>
     {% endfor %}
     </tbody>

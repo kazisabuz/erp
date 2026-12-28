@@ -30,9 +30,15 @@ def first_date(sale_date, freq):
     return nth_date(sale_date, freq, 1)
 
 
+def returned(invoice):
+    """what sales returns against this sale took off it (their value less cash refunded)"""
+    from .stock import sales_returned
+    return Decimal(sales_returned(invoice.invoice_no) or 0) if getattr(invoice, "invoice_no", None) else Decimal(0)
+
+
 def financed(invoice):
-    """what the installments pay: the sale total less the down payment"""
-    return max(Decimal(invoice.net_amount or 0) - Decimal(invoice.total_pay or 0), Decimal(0))
+    """what the installments pay: the sale total less the down payment and less the products returned"""
+    return max(Decimal(invoice.net_amount or 0) - Decimal(invoice.total_pay or 0) - returned(invoice), Decimal(0))
 
 
 def round_up(x, step):
@@ -79,6 +85,51 @@ def build(invoice):
     EmiSchedule.objects.bulk_create(rows)
     allocate(invoice)
     return len(rows)
+
+
+def revise(invoice):
+    """after a sales return: installments already paid stay as they are; what is still to pay (sale total - down
+    payment - returns - paid installments) is spread again over the installments not paid yet, rounded up like
+    a new plan, the last one taking the rounding. Nothing left to pay: unpaid installments are taken off."""
+    from .models import EmiPlan, EmiSchedule
+    from .sales_settings import emi_defaults
+    allocate(invoice)
+    rows = list(EmiSchedule.objects.filter(invoice=invoice).order_by("inst_no"))
+    if not rows:
+        return 0
+    done = [r for r in rows if r.status == "P"]
+    open_ = [r for r in rows if r.status != "P"]
+    if not open_:
+        return 0
+    left = financed(invoice) - sum(Decimal(r.amount) for r in done)
+    if left <= 0:
+        for r in open_:
+            if Decimal(r.paid_amount or 0) > 0:
+                EmiSchedule.objects.filter(pk=r.pk).update(amount=r.paid_amount)
+            else:
+                r.delete()
+    else:
+        per = round_up(left / len(open_), emi_defaults()["round"])
+        amounts = [per] * len(open_)
+        over = per * len(open_) - left
+        i = len(amounts) - 1
+        while over > 0 and i >= 0:                 # the last installment(s) take the rounding
+            cut = min(over, amounts[i])
+            amounts[i] -= cut
+            over -= cut
+            i -= 1
+        for r, a in zip(open_, amounts):
+            if a <= 0 and Decimal(r.paid_amount or 0) <= 0:
+                r.delete()
+            else:
+                EmiSchedule.objects.filter(pk=r.pk).update(amount=a)
+    allocate(invoice)
+    for plan in EmiPlan.objects.filter(invoice=invoice):
+        amts = list(EmiSchedule.objects.filter(invoice=invoice, plan=plan).order_by("inst_no").values_list("amount", flat=True))
+        later = [a for a in amts[len([r for r in done if r.plan_id == plan.pk]):]]
+        EmiPlan.objects.filter(pk=plan.pk).update(total_repay=sum(amts, Decimal(0)), installments=len(amts),
+                                                  repay_amount=later[0] if later else plan.repay_amount)
+    return len(open_)
 
 
 def allocate(invoice):

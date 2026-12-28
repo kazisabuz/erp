@@ -3,6 +3,7 @@ from django.urls import include, path
 
 from . import accounts_views, views
 from .rights_views import rights_role, rights_roles
+from . import app_settings_views
 from .settings_views import LoginView, login_logo, login_preview, login_setting
 
 urlpatterns = [
@@ -19,6 +20,7 @@ urlpatterns = [
     path("rights/", rights_roles, name="rights_roles"),
     path("rights/<int:pk>/", rights_role, name="rights_role"),
     path("settings/login/", login_setting, name="login_setting"),
+    path("settings/application/", app_settings_views.app_settings, name="app_settings"),
     path("settings/login/preview/", login_preview, name="login_preview"),
     path("", include("engine.urls")),                            # entry / setup screens
     path("", include("pos.urls")),                               # POS pages

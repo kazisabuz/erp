@@ -104,3 +104,13 @@ def deposit_balance(customer_id, exclude_invoice=None, exclude_cash_tran=None, e
     if exclude_pk:
         qs = qs.exclude(pk=exclude_pk)
     return qs.aggregate(s=Sum("amount"))["s"] or Decimal(0)
+
+
+def sales_returned(invoice_no, exclude=None):
+    """what the sales returns (RT) made against a sale take off its due: their value less any cash refunded"""
+    from django.db.models import F
+    from .models import Invoice
+    qs = Invoice.objects.filter(tran_type="RT", reference_no=invoice_no)
+    if exclude:
+        qs = qs.exclude(pk=exclude)
+    return qs.aggregate(s=Sum(F("net_amount") - F("total_pay")))["s"] or Decimal(0)

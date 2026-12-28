@@ -100,11 +100,30 @@ class ProductGroup(models.Model):
         return self.group_name
 
 
+class Brand(models.Model):
+    """a product brand (RAK, Walton, Akij ...): Inventory > Setup > Brand"""
+    brand_code = models.IntegerField(unique=True)
+    brand_name = models.CharField(max_length=100, unique=True)
+    company = models.CharField(max_length=150, blank=True, default="")        # maker / importer
+    country = models.CharField(max_length=60, blank=True, default="")         # country of origin
+    phone = models.CharField(max_length=30, blank=True, default="")
+    remarks = models.CharField(max_length=200, blank=True, default="")
+    status = models.CharField(max_length=1, choices=STATUS, default="A")
+
+    class Meta:
+        db_table = "pos_brand"
+        ordering = ["brand_name"]
+
+    def __str__(self):
+        return self.brand_name
+
+
 class Product(models.Model):
     """IN_PRODUCT_INFO. Stock is not kept here: it is worked out from the invoices (Oracle FUN_PRODUCT_STOCK:
     purchase + return - sales - damage), see pos/stock.py"""
     product_code = models.CharField(max_length=20, unique=True)
     group = models.ForeignKey(ProductGroup, on_delete=models.PROTECT, related_name="products")
+    brand = models.ForeignKey(Brand, on_delete=models.PROTECT, null=True, blank=True, related_name="products")
     product_name = models.CharField(max_length=150)
     barcode = models.CharField(max_length=50, null=True, blank=True, unique=True)    # scanned on POS Sale
     model_no = models.CharField(max_length=100, blank=True, default="")         # PRODUCT_MODER
@@ -113,6 +132,14 @@ class Product(models.Model):
     sales_price = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     stock_alert = models.DecimalField(max_digits=12, decimal_places=2, default=0)     # alert quantity
     active = models.BooleanField(default=True)
+    # tiles (Application Settings > Shop type = Tiles): stock and quantities stay in pieces, prices per sft
+    size_l = models.DecimalField(max_digits=8, decimal_places=2, default=0)           # length of a piece
+    size_w = models.DecimalField(max_digits=8, decimal_places=2, default=0)           # width of a piece
+    size_unit = models.CharField(max_length=2, choices=[("IN", "Inch"), ("MM", "mm")], default="IN")
+    pcs_per_ctn = models.IntegerField(default=0)                                        # pieces in a carton
+    grade = models.CharField(max_length=20, blank=True, default="")
+    sft_rate = models.DecimalField(max_digits=12, decimal_places=2, default=0)        # sales price per sft
+    purchase_sft_rate = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     class Meta:
         db_table = "pos_product"
@@ -202,6 +229,13 @@ class InvoiceLine(models.Model):
     service_end = models.DateField(null=True, blank=True)
     service_card_no = models.CharField(max_length=30, blank=True, default="")
     sales_person = models.CharField(max_length=20, blank=True, default="")      # hr.Employee
+    # tiles: quantity (pieces) = ctn x pcs_per_ctn + pcs; amount = sft x sft_rate (pos/shop.py)
+    ctn = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    pcs = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    pcs_per_ctn = models.IntegerField(default=0)
+    sft_per_pc = models.DecimalField(max_digits=12, decimal_places=4, default=0)
+    sft = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    sft_rate = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     class Meta:
         db_table = "pos_invoice_line"

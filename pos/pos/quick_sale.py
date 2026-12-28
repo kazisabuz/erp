@@ -23,6 +23,7 @@ from . import models as M
 from core.branch import scope
 
 from . import sales_settings as SS
+from . import shop as SH
 
 from . import stock as ST
 
@@ -50,8 +51,13 @@ def walk_in_customer(request):
 
 
 def _product_json(p, stock):
-    return {"id": p.pk, "code": p.product_code, "barcode": p.barcode or "", "name": str(p.product_name),
-            "model": p.model_no, "label": SS.product_label(p), "unit": p.unit, "rate": float(p.sales_price), "stock": float(stock)}
+    out = {"id": p.pk, "code": p.product_code, "barcode": p.barcode or "", "name": str(p.product_name),
+           "model": p.model_no, "label": SS.product_label(p), "unit": p.unit, "rate": float(p.sales_price), "stock": float(stock)}
+    if SH.is_tiles() and SH.is_tile(p):          # Tiles: sold in ctn + pcs at a rate per sft
+        out.update({"tile": True, "ppc": int(p.pcs_per_ctn or 0), "spp": float(SH.sft_per_pc(p)),
+                    "sft_rate": float(p.sft_rate or 0) or float(p.sales_price) / float(SH.sft_per_pc(p)),
+                    "size": SH.size_text(p), "grade": p.grade, "stock_text": SH.stock_text(stock, p)})
+    return out
 
 
 @login_required
@@ -64,7 +70,7 @@ def page(request):
     pays = list(M.PaymentType.objects.filter(active=True)) or [M.PaymentType(code="C", name="Cash", kind="C", color="#1E7B4F")]
     return render(request, "pos/quick_sale.html", {
         "next_no": _type_number(M.Invoice, "invoice_no", "SL", "tran_type", "SL"), "today": datetime.date.today(),
-        "center": center, "employee": emp, "hide": SS.quick_hidden(),
+        "center": center, "employee": emp, "hide": SS.quick_hidden(), "shop": SH.settings(),
         "pays": [{"code": p.code, "name": p.name, "kind": p.kind, "ref": p.needs_ref, "ref_label": p.ref_label or "Ref no",
                   "color": p.color or "#047857"} for p in pays],
         "last": scope(M.Invoice.objects.filter(tran_type="SL", sales_type="NOR")).order_by("-pk")
@@ -119,20 +125,28 @@ def save(request):
                                                   "or (administrator) pick the branch at the top."})
     if not rows:
         return JsonResponse({"ok": False, "error": "Scan at least one product."})
+    tiles = SH.is_tiles()
     errors, lines, want = [], [], {}
     for r in rows:
         p = M.Product.objects.filter(pk=r.get("id"), active=True).first()
-        qty = _d(r.get("qty"))
+        tile = None
+        if p is not None and tiles and SH.is_tile(p):     # Tiles: ctn + pcs at the product's rate per sft
+            sr = _d(p.sft_rate) or (_d(p.sales_price) / SH.sft_per_pc(p)).quantize(TWO)
+            tile = SH.line_values(p, r.get("ctn"), r.get("pcs"), sr)
+            tile.update({"ctn": _d(r.get("ctn")), "pcs": _d(r.get("pcs")), "sft_rate": sr})
+            qty = tile["quantity"]
+        else:
+            qty = _d(r.get("qty"))
         if p is None or qty <= 0:
             errors.append("A line has no product or no quantity.")
             continue
-        lines.append((p, qty, _d(p.sales_price)))
+        lines.append((p, qty, tile["rate"] if tile else _d(p.sales_price), tile))
         want[p] = want.get(p, Decimal(0)) + qty
     for p, q in want.items():
         have = ST.product_stock(p.pk, center=_my_center())
         if q > have:
-            errors.append(f"{p.product_name}: only {have:g} in stock.")
-    sub = sum(q * rate for _, q, rate in lines)
+            errors.append(f"{p.product_name}: only {SH.stock_text(have, p) if tiles else f'{have:g}'} in stock.")
+    sub = sum(tile["amount"] if tile else q * rate for _, q, rate, tile in lines)
     disc = _d(data.get("discount"))
     if disc < 0 or disc > sub:
         errors.append("Discount can not be more than the subtotal.")
@@ -170,15 +184,17 @@ def save(request):
                 entered_by=_my_employee(), payment_type=pt.code if pt else "C", payment_ref=ref, total_pay=take,
                 remarks="POS Sale")
             left = disc
-            for i, (p, qty, rate) in enumerate(lines):
-                total = (qty * rate).quantize(TWO)
+            for i, (p, qty, rate, tile) in enumerate(lines):
+                total = tile["amount"] if tile else (qty * rate).quantize(TWO)
                 d = left if i == len(lines) - 1 else (total * rate_pct / 100).quantize(TWO, ROUND_HALF_UP)
                 d = min(d, total, left)
                 left -= d
                 M.InvoiceLine.objects.create(invoice=inv, product=p, unit=p.unit, quantity=qty, rate=rate,
                                              total_price=total, discount_rate=rate_pct.quantize(TWO), total_discount=d,
                                              net_price=total - d, cost_rate=p.purchase_price,
-                                             sales_person=_my_employee())
+                                             sales_person=_my_employee(),
+                                             **({k: tile[k] for k in ("ctn", "pcs", "sft", "sft_rate", "pcs_per_ctn",
+                                                                      "sft_per_pc")} if tile else {}))
             _invoice_after_save(inv, request, True)
     except ValueError as e:
         return JsonResponse({"ok": False, "error": str(e)})
@@ -218,10 +234,16 @@ def receipt_context(request, inv):
     net = _d(inv.net_amount)
     vat = (net * rs["vat_rate"] / (100 + rs["vat_rate"])).quantize(TWO) if rs["vat_rate"] else Decimal(0)
     lines = list(inv.lines.select_related("product"))
+    tiles = SH.is_tiles()
+    for l in lines:                       # Tiles: carton / pieces / sft of each tile line (pos/shop.py)
+        l.tile = tiles and Decimal(l.sft_per_pc or 0) > 0
+        if l.tile:
+            l.t_ctn, l.t_pcs = SH.ctn_pcs(l.quantity, l.pcs_per_ctn)
+            l.t_size = SH.size_text(l.product)
     foot = [x for x in (rs["foot1"], rs["foot2"], rs["foot3"]) if x] or \
         [x for x in (company["invoice_line1"] or "Thank you", company["invoice_line2"], company["invoice_line3"]) if x]
     return {
-        "inv": inv, "lines": lines, "company": company, "address": address, "phone": phone, "rs": rs,
+        "inv": inv, "lines": lines, "tiles": tiles, "company": company, "address": address, "phone": phone, "rs": rs,
         "copies": range(rs["copies"]), "pay": A.payment_name(inv.payment_type), "pay_kind": kind,
         "served": served, "walk_in": inv.customer_id == WALK_IN, "when": when, "center": center, "vat": vat,
         "paid": paid, "change": (paid - _d(inv.total_pay)) if paid else None,

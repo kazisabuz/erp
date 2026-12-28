@@ -60,24 +60,30 @@ _APPLIED = [None]
 def apply(force=False):
     """take hidden fields off the sales screens (runs before each screen page: a change shows at once)"""
     from engine import screens as S
-    raw = ",".join(sorted(hidden_codes()))
+
+    from . import shop
+    from .screen_defs import apply_shop_type
+    tiles = shop.is_tiles()
+    codes = ",".join(sorted(hidden_codes()))
+    raw = codes + ("|TILES" if tiles else "")
     if raw == _APPLIED[0] and not force:
         return
-    h = set(raw.split(",")) if raw else set()
+    apply_shop_type(tiles)              # General or Tiles version of the product / invoice pages
+    h = set(codes.split(",")) if codes else set()
     for key, (sc, _, parts) in OPTIONAL.items():
         s = S.REGISTRY.get(key)
         if s is None:
             continue
         lines = next((c for c in s.children if c.prefix == "lines"), None)
-        if key not in _BASE:
-            _BASE[key] = (list(s.fields), list(lines.fields) if lines else [])
-        base_m, base_l = _BASE[key]
+        if (key, tiles) not in _BASE:
+            _BASE[(key, tiles)] = (list(s.fields), list(lines.fields) if lines else [], list(lines.totals) if lines else [])
+        base_m, base_l, base_t = _BASE[(key, tiles)]
         off_m = {f for f, code, _ in parts["master"] if f"{sc}:{code}" in h}
         off_l = {f for f, code, _ in parts["lines"] if f"{sc}.l:{code}" in h}
         s.fields = [f for f in base_m if f not in off_m]
         if lines:
             lines.fields = [f for f in base_l if f not in off_l]
-            lines.totals = [t for t in lines.totals if t not in off_l]
+            lines.totals = [t for t in base_t if t not in off_l]
     _APPLIED[0] = raw
 
 
@@ -133,6 +139,7 @@ PRODUCT_FIELDS = [
     ("code", "Product ID", "product_code"),
     ("barcode", "Barcode", "barcode"),
     ("group", "Product group", "group__group_name"),
+    ("brand", "Brand", "brand__brand_name"),
     ("unit", "Unit", "unit"),
     ("price", "Sales price", "sales_price"),
 ]
@@ -165,6 +172,9 @@ def _value(p, code):
     if code == "group":
         g = getattr(p, "group", None)
         return g.group_name if g else ""
+    if code == "brand":
+        b = getattr(p, "brand", None) if getattr(p, "brand_id", None) else None
+        return b.brand_name if b else ""
     if code == "price":
         return f"{p.sales_price:,.2f}" if p.sales_price else ""
     return str(getattr(p, PRODUCT_LOOKUP[code]) or "")

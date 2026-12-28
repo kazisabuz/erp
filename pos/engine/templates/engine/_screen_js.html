@@ -79,6 +79,15 @@ $(function () {
     tf.val(idx + 1); if (window.initLov) initLov(row); dates(row); return row;
   }
   form.on('click', '.add-row', function () { addRow($(this).data('prefix')); recalc(); });
+  // a new line that is not wanted: emptied, so it is not saved
+  form.on('click', '.mf-clear', function () {
+    var row = $(this).closest('tr');
+    row.find('input:not([type=checkbox]):not([name$="-id"]), select, textarea').each(function () {
+      if (this._flatpickr) this._flatpickr.clear(); else $(this).val('');
+      if ($(this).is('select')) $(this).trigger('change.select2');
+    });
+    recalc();
+  });
 
   // ---- fill: a master value brings other values and empty detail lines (Oracle KEY-NEXT-ITEM)
   function setField(el, val) {
@@ -104,6 +113,19 @@ $(function () {
       $.each(d.master || {}, function (name, v) { if (name !== '{{ f }}') setField($('#id_' + name), v); });
       $.each(d.children || {}, function (prefix, rows) {
         var body = $('#blk-' + prefix + ' tbody');
+        if (d.replace) {               // e.g. the items of another invoice: saved lines are deleted, new ones emptied
+          body.find('tr.s-row').each(function () {
+            var r = $(this);
+            if (r.find('input[name$="-id"]').val()) { r.find('input[name$="-DELETE"]').prop('checked', true); r.hide(); }
+            else r.find('.mf-clear').trigger('click');
+          });
+          rows.forEach(function (rw) {
+            var row = body.find('tr.s-row:visible').filter(function () { return rowEmpty($(this)); }).first();
+            if (!row.length) row = addRow(prefix);
+            $.each(rw, function (name, v) { setField(row.find('.f-' + name), v); });
+          });
+          return;
+        }
         if (body.find('tr.s-row').filter(function () { return !rowEmpty($(this)); }).length) return;   // keep typed lines
         rows.forEach(function (r, i) {
           var row = body.find('tr.s-row').eq(i); if (!row.length) row = addRow(prefix);

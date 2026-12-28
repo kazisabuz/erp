@@ -71,6 +71,10 @@ COMPANY_FIELDS = [
     ("INVOICE_LINE1", "Voucher / invoice line 1", "", "text"),
     ("INVOICE_LINE2", "Voucher / invoice line 2", "", "text"),
     ("INVOICE_LINE3", "Voucher / invoice line 3", "", "text"),
+]
+
+# the software's own names: Administration > Settings > Application Settings
+APP_NAME_FIELDS = [
     ("APP_TITLE", "Software name (browser tab, dashboard, footer)", "POS", "text"),
     ("APP_SHORT_TITLE", "Short name (top of the menu)", "POS", "text"),
     ("APP_FOOTER", "Page footer ({company}, {year}, {app}; empty = no footer)", "{company} © {year} · {app}", "text"),
@@ -79,8 +83,8 @@ COMPANY_FIELDS = [
 
 def app_info():
     """the company and software names on every page, kept in the database (core_app_setting):
-    Administration > Settings > Accounts Settings > Company"""
-    v = get_many(COMPANY_FIELDS)
+    company name: Company & Accounts Settings; software names, footer: Application Settings"""
+    v = get_many(COMPANY_FIELDS + APP_NAME_FIELDS)
     company = v["COMPANY_NAME"] or "Your Company Ltd."
     app = v["APP_TITLE"] or "POS"
     footer = fill(v["APP_FOOTER"] or "", company, app)
@@ -91,7 +95,7 @@ def app_info():
 def fill(text, company=None, app=None):
     """{company}, {app} and {year} in a setting's text"""
     if company is None or app is None:
-        v = get_many(COMPANY_FIELDS)
+        v = get_many(COMPANY_FIELDS + APP_NAME_FIELDS)
         company = company or v["COMPANY_NAME"] or "Your Company Ltd."
         app = app or v["APP_TITLE"] or "POS"
     return (text or "").replace("{company}", company).replace("{app}", app).replace("{year}", str(dt.date.today().year))

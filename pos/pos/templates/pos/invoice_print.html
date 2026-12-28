@@ -67,6 +67,21 @@
   </table>
 
   <table class="items">
+    {% if tiles %}
+    <thead><tr>{% if rs.show_sl %}<th style="width:5%">SL</th>{% endif %}<th>Item{% if rs.show_code %} / Code{% endif %}</th><th>Size</th><th>Grade</th>
+      <th class="n">Ctn</th><th class="n">Pcs</th><th class="n">Total Sft</th>{% if not challan %}<th class="n">Rate</th>
+      {% if rs.show_itemdisc %}<th class="n">Discount</th>{% endif %}<th class="n" style="width:15%">Total</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for l in lines %}<tr>{% if rs.show_sl %}<td>{{ forloop.counter }}</td>{% endif %}
+      <td>{{ l.product.product_name }}{% if rs.show_model and l.product.model_no %} {{ l.product.model_no }}{% endif %}{% if rs.show_code %} [{{ l.product.product_code }}]{% endif %}</td>
+      {% if l.tile %}<td>{{ l.t_size }}</td><td>{{ l.product.grade }}</td><td class="n">{{ l.t_ctn|floatformat:-2 }}</td><td class="n">{{ l.t_pcs|floatformat:-2 }}</td>
+        <td class="n">{{ l.sft|floatformat:2|intcomma }}</td>{% if not challan %}<td class="n">{{ l.sft_rate|floatformat:2|intcomma }}/sft</td>{% endif %}
+      {% else %}<td></td><td></td><td class="n"></td><td class="n">{{ l.quantity|floatformat:-2 }} {{ l.unit }}</td><td class="n"></td>{% if not challan %}<td class="n">{{ l.rate|floatformat:2|intcomma }}</td>{% endif %}{% endif %}
+      {% if not challan and rs.show_itemdisc %}<td class="n">{{ l.total_discount|floatformat:2|intcomma }}</td>{% endif %}
+      {% if not challan %}<td class="n">{{ l.total_price|floatformat:2|intcomma }}</td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+    {% else %}
     <thead><tr>{% if rs.show_sl %}<th style="width:6%">SL</th>{% endif %}<th>Item{% if rs.show_code %} / Code{% endif %}</th>
       {% if rs.show_unit or challan %}<th>Unit</th>{% endif %}
       {% if not challan %}<th class="n" style="width:15%">Price</th>{% endif %}<th class="n" style="width:9%">Qty</th>
@@ -83,6 +98,7 @@
     {% endfor %}
     </tbody>
     {% if challan %}<tfoot><tr><td colspan="{% if rs.show_sl %}3{% else %}2{% endif %}" class="b">Total quantity</td><td class="n b">{{ inv.total_quantity|floatformat:-2 }}</td></tr></tfoot>{% endif %}
+    {% endif %}
   </table>
 
   {% if not challan %}

@@ -13,6 +13,7 @@ from django.db.models import F, Q, Sum
 from core.branch import scope
 
 from . import models as M
+from . import shop as SH
 from . import stock as ST
 
 P_FROM = ("from_date", "From Date", "date")
@@ -21,6 +22,7 @@ P_CUSTOMER = ("customer", "Client", "customer")
 P_SUPPLIER = ("supplier", "Supplier", "supplier")
 P_PRODUCT = ("product", "Product", "product")
 P_GROUP = ("group", "Product Group", "group")
+P_BRAND = ("brand", "Brand", "brand")
 P_CENTER = ("center", "Branch", "center")
 P_BOOK = ("book", "Book", "book")
 P_EMPLOYEE = ("employee", "Employee", "employee")
@@ -105,11 +107,13 @@ def _tran_details(tran_type, party):
 def product_stock(p):
     frm = p.get("from_date") or datetime.date(2000, 1, 1)
     to = p.get("to_date") or datetime.date.today()
-    prods = M.Product.objects.select_related("group").order_by("group__group_name", "product_name")
+    prods = M.Product.objects.select_related("group", "brand").order_by("group__group_name", "product_name")
     if p.get("product"):
         prods = prods.filter(pk=p["product"])
     if p.get("group"):
         prods = prods.filter(group_id=p["group"])
+    if p.get("brand"):
+        prods = prods.filter(brand_id=p["brand"])
     base = _c(M.InvoiceLine.objects.filter(product__in=prods, invoice__tran_type__in=list(ST.SIGN)), p, "invoice__center_code")
     opening = {}
     for pid, t, q in base.filter(invoice__invoice_date__lt=frm).values_list("product_id", "invoice__tran_type").annotate(q=Sum("quantity")):
@@ -126,12 +130,23 @@ def product_stock(p):
             continue
         close = op + mv.get("PH", 0) + mv.get("RT", 0) + mv.get("TI", 0) - mv.get("SL", 0) - mv.get("DM", 0) \
             - mv.get("PR", 0) - mv.get("TO", 0)
-        rows.append({"group": pr.group.group_name, "product": pr.product_name, "model": pr.model_no, "opening": op,
+        rows.append({"group": pr.group.group_name, "brand": pr.brand.brand_name if pr.brand_id else "",
+                     "product": pr.product_name, "model": pr.model_no, "opening": op,
                      "purchase": mv.get("PH", 0), "return": mv.get("RT", 0), "sales": mv.get("SL", 0),
                      "damage": mv.get("DM", 0), "preturn": mv.get("PR", 0), "tin": mv.get("TI", 0),
                      "tout": mv.get("TO", 0), "closing": close, "value": close * _d(pr.purchase_price),
-                     "alert": "LOW" if pr.stock_alert and close <= pr.stock_alert else ""})
-    cols = [("group", "Group", "text"), ("product", "Product", "text"), ("model", "Model", "text"),
+                     "alert": "LOW" if pr.stock_alert and close <= pr.stock_alert else "",
+                     "size": SH.size_text(pr), "ctnpcs": SH.stock_text(close, pr) if SH.is_tile(pr) else "",
+                     "sft": (close * SH.sft_per_pc(pr)).quantize(Decimal("0.01")) if SH.is_tile(pr) else Decimal(0)})
+    if SH.is_tiles():                    # Tiles: size, closing stock in ctn + pcs and in sft
+        cols = [("group", "Group", "text"), ("brand", "Brand", "text"), ("product", "Product", "text"), ("size", "Size", "text"),
+                ("opening", "Opening pcs", "num"), ("purchase", "Purchase", "num"), ("return", "Return", "num"),
+                ("sales", "Sales", "num"), ("damage", "Damage", "num"), ("preturn", "Pur. Return", "num"),
+                ("closing", "Closing pcs", "num"), ("ctnpcs", "Closing ctn + pcs", "text"), ("sft", "Closing sft", "num"),
+                ("value", "Value (cost)", "num"), ("alert", "", "text")]
+        return {"columns": cols, "rows": rows,
+                "totals": _totals(rows, ["opening", "purchase", "return", "sales", "damage", "preturn", "closing", "sft", "value"])}
+    cols = [("group", "Group", "text"), ("brand", "Brand", "text"), ("product", "Product", "text"), ("model", "Model", "text"),
             ("opening", "Opening", "num"), ("purchase", "Purchase", "num"), ("return", "Return", "num"),
             ("sales", "Sales", "num"), ("damage", "Damage", "num"), ("preturn", "Pur. Return", "num"), ("tin", "Transfer In", "num"), ("tout", "Transfer Out", "num"),
             ("closing", "Closing", "num"),
@@ -537,7 +552,7 @@ NO_CENTER = {"book_stock", "book_purchase"}     # head office books: not per bra
 
 REPORTS = OrderedDict([
     ("product_stock", {"title": "Product Stock Report", "oracle": "FRM_PARA_STOCKDTL / RPT_PRODUCT_STOCK",
-                       "params": [P_FROM, P_TO, P_GROUP, P_PRODUCT], "fn": product_stock, "landscape": True}),
+                       "params": [P_FROM, P_TO, P_GROUP, P_BRAND, P_PRODUCT], "fn": product_stock, "landscape": True}),
     ("product_damage", {"title": "Product Damage Report", "oracle": "FRM_PARA_DAMAGEDTL / RPT_DAMAGE",
                         "params": [P_FROM, P_TO, P_SUPPLIER, P_PRODUCT], "fn": _tran_details("DM", "supplier")}),
     ("product_return", {"title": "Product Return Report", "oracle": "FRM_PARA_RETURNDTL / RPT_RETURN",
@@ -607,6 +622,8 @@ def choices(kind):
         return [(str(p.pk), str(p)) for p in M.Product.objects.all()]
     if kind == "group":
         return [(str(g.pk), g.group_name) for g in M.ProductGroup.objects.all()]
+    if kind == "brand":
+        return [(str(b.pk), b.brand_name) for b in M.Brand.objects.all()]
     if kind == "center":
         return [(c.center_code, str(c)) for c in M.Center.objects.all()]
     if kind == "book":

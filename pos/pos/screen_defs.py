@@ -27,6 +27,7 @@ from . import accounting as A
 from . import models as M
 from . import emi as EMI
 from . import sales_settings as SS
+from . import shop as SH
 from . import stock as ST
 
 POS = "POS"
@@ -81,6 +82,13 @@ def _rows(fs):
         cd = getattr(f, "cleaned_data", None) or {}
         if not cd or cd.get("DELETE") or not S.row_has_data(f):
             continue
+        if "ctn" in cd and "sft_rate" in cd and cd.get("product") is not None:     # a Tiles line (shop.py)
+            p = cd["product"]
+            if SH.is_tile(p):
+                v = SH.line_values(p, cd.get("ctn"), cd.get("pcs"), cd.get("sft_rate"))
+            else:
+                v = {"quantity": dec(cd.get("pcs")), "rate": dec(cd.get("sft_rate"))}
+            cd["quantity"], cd["rate"] = v["quantity"], v["rate"]
         out.append(cd)
     return out
 
@@ -251,6 +259,19 @@ register(Screen(
 ))
 
 
+register(Screen(
+    key="pos_brand", title="Brand", oracle="", model=M.Brand, mode="grid",
+    fields=["brand_name", "company", "country", "phone", "remarks", "status"],
+    labels={"brand_name": "Brand Name", "company": "Company / Importer", "country": "Country", "phone": "Phone",
+            "remarks": "Remarks", "status": "Status"},
+    required=["brand_name"], numbers={"brand_code": lambda o: int(S.next_code(M.Brand, "brand_code"))},
+    grid_readonly=[("Brand ID", lambda o: o.brand_code), ("Products", lambda o: o.products.count() if o.pk else "")],
+    grid_extra=3, grid_filters=[("q", "Search", ["brand_name__icontains", "company__icontains", "country__icontains"], "search")],
+    order=["brand_name"], icon="fas fa-copyright", group=SETUP,
+    note="Brands of the products (e.g. RAK, Akij, Walton). Pick the brand on Product Entry.",
+))
+
+
 def _product_barcode_fill(value, request):
     p = M.Product.objects.filter(barcode=value).first() if value else None
     if not p:
@@ -271,9 +292,9 @@ def _product_clean(form, sets, obj):
 
 register(Screen(
     key="pos_product", title="Product Entry", oracle="FRM_PROD_INFO.fmx", model=M.Product,
-    fields=["barcode", "product_name", "group", "model_no", "unit", "purchase_price", "sales_price", "stock_alert",
+    fields=["barcode", "product_name", "group", "brand", "model_no", "unit", "purchase_price", "sales_price", "stock_alert",
             "active"],
-    labels={"barcode": "Barcode (scan)", "product_name": "Product Name", "group": "Product Group",
+    labels={"barcode": "Barcode (scan)", "product_name": "Product Name", "group": "Product Group", "brand": "Brand",
             "model_no": "Model No", "unit": "Unit", "purchase_price": "Purchase Price", "sales_price": "Sales Price",
             "stock_alert": "Alert Quantity", "active": "Active"},
     lov={"unit": "unit"}, required=["product_name", "group"], key_field="product_code", key_label="Product ID",
@@ -284,10 +305,11 @@ register(Screen(
     readonly=[("Stock now", lambda o: f"{ST.product_stock(o.pk):g} {o.unit}")],
     links=[("Print barcode labels", "fas fa-barcode", lambda o: reverse("pos:product_labels") + f"?ids={o.pk}", True)],
     list_columns=[("Product ID", "product_code"), ("Barcode", "barcode"), ("Product", "product_name"),
-                  ("Group", lambda o: o.group.group_name), ("Sales Price", "sales_price"),
+                  ("Group", lambda o: o.group.group_name), ("Brand", lambda o: o.brand.brand_name if o.brand_id else ""),
+                  ("Sales Price", "sales_price"),
                   ("Stock", lambda o: ST.product_stock(o.pk)), ("Active", lambda o: "Yes" if o.active else "No")],
     search=["barcode__iexact", "product_code__iexact", "product_name__icontains", "model_no__icontains",
-            "group__group_name__icontains"],
+            "group__group_name__icontains", "brand__brand_name__icontains"],
     order=["product_name"], icon="fas fa-box", group=SETUP,
     note="Scan the barcode first: a barcode already saved opens that product. With no barcode the product ID is "
          "used as its barcode (print it with Print barcode labels).",
@@ -424,7 +446,11 @@ def _lines(tran_type, price="sales_price", extra_fields=()):
 def _check_lines(form, sets, obj, tran_type, check_stock):
     errs = []
     rows = _rows(sets["lines"]) if "lines" in sets else []
-    if not rows and tran_type != "AP":
+    if tran_type in ("RT", "PR"):              # returns: lines left at 0 are not returned (not saved)
+        rows = [cd for cd in rows if dec(cd.get("quantity")) > 0]
+        if not rows:
+            errs.append("Give the quantity returned on at least one line.")
+    if not rows and tran_type not in ("AP", "RT", "PR"):
         errs.append("Give at least one product line.")
     want = {}
     for cd in rows:
@@ -453,7 +479,7 @@ def refresh_invoice(inv):
     inv.total_quantity, inv.total_price = agg["q"] or 0, agg["t"] or 0
     inv.total_discount, inv.net_amount = agg["d"] or 0, agg["n"] or 0
     inv.discount_rate = (dec(inv.total_discount) * 100 / dec(inv.total_price)).quantize(Decimal("0.01")) if inv.total_price else 0
-    later = ST.emi_received(inv.pk) if inv.tran_type == "SL" else \
+    later = (ST.emi_received(inv.pk) + ST.sales_returned(inv.invoice_no)) if inv.tran_type == "SL" else \
         (ST.bills_paid(inv.pk) + ST.purchase_returned(inv.invoice_no)) if inv.tran_type == "PH" else 0
     paid = dec(inv.total_pay) + dec(later)
     net = dec(inv.net_amount)
@@ -547,11 +573,25 @@ def _invoice_after_save(obj, request, is_new):
     A.post_invoice(request, obj)
     if obj.tran_type == "SL" and obj.sales_type == "EMI":
         EMI.build(obj)
+    if obj.tran_type == "RT" and obj.reference_no:
+        _after_sales_return(obj.reference_no)
+
+
+def _after_sales_return(ref):
+    """a return against a sale: the sale's due goes down; an EMI sale's unpaid installments are worked out again"""
+    for sale in M.Invoice.objects.filter(tran_type="SL", invoice_no=ref):
+        refresh_invoice(sale)
+        if sale.sales_type == "EMI":
+            EMI.revise(sale)
 
 
 def _invoice_after_delete(obj):
     req = _request()
     A.cancel(req, obj, f"POS {obj.invoice_no} deleted")
+    if obj.tran_type == "RT" and obj.reference_no:      # the sale's due (and EMI installments) go back up
+        from django.db import transaction
+        ref_rt = obj.reference_no
+        transaction.on_commit(lambda: _after_sales_return(ref_rt))
     if obj.tran_type == "PR" and obj.reference_no:      # the purchase's due goes back up
         from django.db import transaction
         ref = obj.reference_no
@@ -711,6 +751,75 @@ def _build_schedule(obj, request=None, is_new=False):
     EMI.build(obj)
 
 
+def _returnable(src_type, back_type, ref, exclude=None):
+    """the lines of a sale / purchase that can still come back: {product id: (product, qty left, first line)}"""
+    src = M.Invoice.objects.filter(tran_type=src_type, invoice_no=ref).first() if ref else None
+    if src is None:
+        return None, {}
+    got, first = {}, {}
+    for ln in src.lines.select_related("product").order_by("id"):
+        got[ln.product_id] = got.get(ln.product_id, Decimal(0)) + dec(ln.quantity)
+        first.setdefault(ln.product_id, ln)
+    back = {}
+    for ln in M.InvoiceLine.objects.filter(invoice__tran_type=back_type, invoice__reference_no=ref).exclude(invoice_id=exclude):
+        back[ln.product_id] = back.get(ln.product_id, Decimal(0)) + dec(ln.quantity)
+    return src, {pid: (first[pid].product, q - back.get(pid, Decimal(0)), first[pid])
+                 for pid, q in got.items() if q - back.get(pid, Decimal(0)) > 0}
+
+
+def _return_fill(src_type, back_type):
+    """Sales / Purchase Return: picking the invoice brings its client (supplier) and every item that can still be
+    returned, at the price it was sold (bought) for. Lines not returned are cleared (x) or their quantity lowered."""
+    def fill(value, request):
+        src, left = _returnable(src_type, back_type, str(value or "").strip())
+        if src is None:
+            return {"error": "Invoice not found"}
+        master = {}
+        if src_type == "SL" and src.customer_id:
+            master["customer"] = [src.customer_id, f"{src.customer.client_name} ({src.customer_id})"]
+        if src_type == "PH" and src.supplier_id:
+            master["supplier_id"] = src.supplier_id
+        if src.center_code and src.center_code != "0":
+            master["center_code"] = src.center_code
+        rows = []
+        for pid, (p, q, ln) in left.items():
+            row = {"product": [p.pk, str(p)], "unit": ln.unit or p.unit, "quantity": q, "rate": ln.rate,
+                   "discount_rate": ln.discount_rate}
+            spp = dec(ln.sft_per_pc) or SH.sft_per_pc(p)
+            if spp > 0:                          # Tiles: back as ctn + pcs at the sft rate of the sale
+                per = int(ln.pcs_per_ctn or p.pcs_per_ctn or 0)
+                c, l = SH.ctn_pcs(q, per)
+                row.update({"ctn": c, "pcs": l, "pcs_per_ctn": per, "sft_per_pc": spp,
+                            "sft_rate": dec(ln.sft_rate) or (dec(ln.rate) / spp).quantize(Decimal("0.01"))})
+            else:
+                row.update({"ctn": 0, "pcs": q, "pcs_per_ctn": 0, "sft_per_pc": 0, "sft_rate": ln.rate})
+            rows.append(row)
+        who = src.customer.client_name if src.customer_id else (src.supplier_id or "")
+        if not rows:
+            return {"master": master, "error": f"{src.invoice_no} ({who}): every item has been returned already."}
+        return {"master": master, "children": {"lines": rows}, "replace": True,
+                "info": f"{src.invoice_no} of {src.invoice_date:%d-%m-%Y}, {who}: {len(rows)} item(s) can come back. "
+                        f"Clear (✕) the lines not returned, or lower the quantity."}
+    return fill
+
+
+def _return_cost(r):
+    """a returned line costs what the sale line cost (so the profit of the sale is taken back exactly)"""
+    ref = getattr(r.invoice, "reference_no", "") if r.invoice_id else ""
+    if ref and r.product_id:
+        ln = M.InvoiceLine.objects.filter(invoice__tran_type="SL", invoice__invoice_no=ref, product_id=r.product_id) \
+            .exclude(cost_rate=0).values_list("cost_rate", flat=True).first()
+        if ln:
+            return ln
+    return r.cost_rate or (r.product.purchase_price if r.product_id else 0)
+
+
+def _drop_empty_line(row):
+    """a return line left at quantity 0 is not kept"""
+    if dec(row.quantity) <= 0:
+        row.delete()
+
+
 def _return_clean(form, sets, obj, rows):
     errs = []
     cd = form.cleaned_data
@@ -826,6 +935,19 @@ register(_invoice_screen(
                               "(less any refund received). With a Purchase No, that purchase's due goes down too."))
 S.get("pos_purchase_return").children[0].store["cost_rate"] = lambda r: r.rate
 S.get("pos_purchase_return").after_save = _purchase_return_after_save
+
+# picking the invoice on a return brings its items; zero lines dropped; a sales return costs what the sale cost
+for _k, _src, _back in (("pos_return", "SL", "RT"), ("pos_purchase_return", "PH", "PR")):
+    _scr = S.get(_k)
+    _scr.fill = {**_scr.fill, "reference_no": _return_fill(_src, _back)}
+    _scr.children[0].on_save = _drop_empty_line
+S.get("pos_return").children[0].store["cost_rate"] = _return_cost
+S.get("pos_return").note = ("Pick the Sales Invoice No: its client and the items that can still be returned come in, "
+                            "at the sold price. Clear (✕) the lines not returned or lower the quantity. The items go "
+                            "back into stock; the client's account is credited (less any cash refund).")
+S.get("pos_purchase_return").note = ("Pick the Purchase No: its supplier and the items that can still go back come in, "
+                                     "at the purchase price. Clear (✕) the lines not returned or lower the quantity. The "
+                                     "items go out of stock; the supplier's balance goes down (less any refund received).")
 
 
 # --------------------------------------------------------------------------- EMI setup (plan of a saved EMI sale)
@@ -1641,3 +1763,140 @@ def _login_defaults():
 
 
 _login_defaults()
+
+
+# =====================================================================================================
+# Shop type Tiles (Application Settings): product size / carton / sft prices; invoice lines in Ctn + Pcs + rate
+# per sft. Quantity (pieces) and rate per piece are worked out, so stock, costing and Accounts are unchanged.
+# The General and Tiles versions of each page are kept side by side; pos/shop.py apply() puts the right one up.
+# =====================================================================================================
+import dataclasses
+
+from . import shop as SH
+
+_prod = S.get("pos_product")
+_PRODUCT_GENERAL = list(_prod.fields)
+_PRODUCT_TILES = ["barcode", "product_name", "group", "brand", "model_no", "size_l", "size_w", "size_unit", "pcs_per_ctn",
+                  "grade", "purchase_sft_rate", "sft_rate", "unit", "purchase_price", "sales_price", "stock_alert",
+                  "active"]
+_prod.labels.update({"size_l": "Size: Length", "size_w": "Size: Width", "size_unit": "Size in",
+                     "pcs_per_ctn": "Pcs per Carton", "grade": "Grade", "sft_rate": "Sales Rate per Sft",
+                     "purchase_sft_rate": "Purchase Rate per Sft"})
+_prod.choices["size_unit"] = [("IN", "Inch"), ("MM", "mm")]
+_prod.store.update({
+    # a tile priced per sft: the price per piece follows (a product without a size keeps its own prices)
+    "sales_price": lambda o: SH.piece_price(o, o.sft_rate) if SH.is_tile(o) and dec(o.sft_rate) > 0 else o.sales_price,
+    "purchase_price": lambda o: SH.piece_price(o, o.purchase_sft_rate)
+    if SH.is_tile(o) and dec(o.purchase_sft_rate) > 0 else o.purchase_price,
+})
+_PRODUCT_RO_GENERAL = list(_prod.readonly)
+_PRODUCT_RO_TILES = [("Sft per piece / carton", lambda o: f"{SH.sft_per_pc(o):.4f} / {SH.sft_per_pc(o) * (o.pcs_per_ctn or 0):.2f}"
+                      if SH.is_tile(o) else "- (no size: sold by quantity)"),
+                     ("Stock now", lambda o: SH.stock_text(ST.product_stock(o.pk), o))]
+_PRODUCT_LIST_GENERAL = list(_prod.list_columns)
+_PRODUCT_LIST_TILES = [("Product ID", "product_code"), ("Barcode", "barcode"), ("Product", "product_name"),
+                       ("Brand", lambda o: o.brand.brand_name if o.brand_id else ""),
+                       ("Size", SH.size_text), ("Grade", "grade"), ("Rate/Sft", "sft_rate"),
+                       ("Stock", lambda o: SH.stock_text(ST.product_stock(o.pk), o)),
+                       ("Active", lambda o: "Yes" if o.active else "No")]
+_PRODUCT_NOTE_GENERAL = _prod.note
+_PRODUCT_NOTE_TILES = ("Tiles: give the size of one piece (L × W, inch or mm), the pieces in a carton and the rates per "
+                       "sft; the prices per piece are worked out. A product without a size (sanitary, adhesive …) "
+                       "is sold by quantity at its Sales Price.")
+
+
+def _tile_product_fill(price):
+    sft_field = "purchase_sft_rate" if price == "purchase_price" else "sft_rate"
+
+    def fill(value, request):
+        p = M.Product.objects.filter(pk=value).first() if str(value).isdigit() else None
+        if not p:
+            return {}
+        stock = ST.product_stock(p.pk, center=_my_center())
+        tile = SH.is_tile(p)
+        out = {"unit": p.unit, "pcs_per_ctn": p.pcs_per_ctn if tile else 0, "sft_per_pc": SH.sft_per_pc(p),
+               "sft_rate": getattr(p, sft_field) if tile else getattr(p, price),
+               "info": f"{p.product_name}" + (f" {SH.size_text(p)}, {p.pcs_per_ctn} pcs/ctn" if tile else "")
+                       + f": stock {SH.stock_text(stock, p)}"}
+        if p.stock_alert and stock <= p.stock_alert:
+            out["info"] += f" (alert level {p.stock_alert:g})"
+        return out
+    return fill
+
+
+def _tile_scan(price):
+    sft_field = "purchase_sft_rate" if price == "purchase_price" else "sft_rate"
+
+    def scan(code, request):
+        p = find_product(code)
+        if not p:
+            return {"error": "no active product with this barcode / ID"}
+        stock = ST.product_stock(p.pk, center=_my_center())
+        tile = SH.is_tile(p) and int(p.pcs_per_ctn or 0) > 0
+        return {"key": "product", "inc": "ctn" if tile else "pcs",
+                "row": {"product": [p.pk, str(p)], "unit": p.unit, "pcs_per_ctn": p.pcs_per_ctn if SH.is_tile(p) else 0,
+                        "sft_per_pc": SH.sft_per_pc(p),
+                        "sft_rate": getattr(p, sft_field) if SH.is_tile(p) else getattr(p, price),
+                        "ctn" if tile else "pcs": 1},
+                "info": f"{p.product_name} (stock {SH.stock_text(stock, p)})"}
+    return scan
+
+
+def _tile_line_store(base):
+    """tile line -> quantity (pcs), sft, rate per piece; then the usual totals (base store)"""
+    def vals(r):
+        p = r.product if r.product_id else None
+        if p is not None and SH.is_tile(p):
+            return SH.line_values(p, r.ctn, r.pcs, r.sft_rate)
+        q = dec(r.pcs) + dec(r.ctn) * int(r.pcs_per_ctn or 0)
+        return {"quantity": q, "sft": Decimal(0), "rate": dec(r.sft_rate), "pcs_per_ctn": 0, "sft_per_pc": Decimal(0)}
+
+    out = {
+        "ctn": lambda r: dec(r.ctn), "pcs": lambda r: dec(r.pcs), "sft_rate": lambda r: dec(r.sft_rate),
+        "discount_rate": lambda r: dec(r.discount_rate),
+        "pcs_per_ctn": lambda r: vals(r)["pcs_per_ctn"], "sft_per_pc": lambda r: vals(r)["sft_per_pc"],
+        "quantity": lambda r: vals(r)["quantity"], "sft": lambda r: vals(r)["sft"], "rate": lambda r: vals(r)["rate"],
+        "total_price": lambda r: vals(r).get("amount", (dec(r.quantity) * dec(r.rate)).quantize(Decimal("0.01"))),
+    }
+    for k, fn in base.items():
+        if k not in out:
+            out[k] = fn
+    disc = lambda r: (dec(r.total_price) * dec(r.discount_rate) / 100).quantize(Decimal("0.01"))
+    out["total_discount"] = disc
+    out["net_price"] = lambda r: dec(r.total_price) - disc(r)
+    return out
+
+
+TILE_QTY = "(v('ctn')*v('pcs_per_ctn')+v('pcs'))"
+TILE_CALC = {"sft": ("Total Sft", f"{TILE_QTY}*v('sft_per_pc')"),
+             "amount": ("Amount", f"(v('sft_per_pc')>0 ? Math.round({TILE_QTY}*v('sft_per_pc')*100)/100 : {TILE_QTY})*v('sft_rate')"),
+             "net": ("Net", f"(v('sft_per_pc')>0 ? Math.round({TILE_QTY}*v('sft_per_pc')*100)/100 : {TILE_QTY})*v('sft_rate')*(1-v('discount_rate')/100)")}
+
+
+def _tile_child(c, price):
+    extra = [f for f in c.fields if f not in ("product", "unit", "quantity", "rate", "discount_rate")]
+    hide = ["quantity", "rate", "unit", "pcs_per_ctn", "sft_per_pc", "sft"]
+    return dataclasses.replace(
+        c, fields=["product", "ctn", "pcs", "sft_rate", "discount_rate", *extra, *hide],
+        labels={**c.labels, "ctn": "Ctn", "pcs": "Pcs", "sft_rate": "Rate / Sft"},
+        hide=list(dict.fromkeys([*c.hide, *hide])), calc=TILE_CALC, totals=["sft", "amount", "net"],
+        required=["product"], store=_tile_line_store(c.store),
+        fill={**c.fill, "product": _tile_product_fill(price)}, scan=_tile_scan(price) if c.scan else None)
+
+
+_PRICE_OF = {"pos_purchase": "purchase_price", "pos_purchase_return": "purchase_price"}
+_LINE_VERSIONS = {}           # screen key -> (index of the lines child, general child, tiles child)
+for _key, _s in list(S.REGISTRY.items()):
+    for _i, _c in enumerate(_s.children):
+        if _c.model is M.InvoiceLine and _c.prefix == "lines" and not _c.readonly:
+            _LINE_VERSIONS[_key] = (_i, _c, _tile_child(_c, _PRICE_OF.get(_key, "sales_price")))
+
+
+def apply_shop_type(tiles):
+    """put up the General or the Tiles version of the product page and of every invoice page's lines"""
+    _prod.fields = list(_PRODUCT_TILES if tiles else _PRODUCT_GENERAL)
+    _prod.readonly = list(_PRODUCT_RO_TILES if tiles else _PRODUCT_RO_GENERAL)
+    _prod.list_columns = list(_PRODUCT_LIST_TILES if tiles else _PRODUCT_LIST_GENERAL)
+    _prod.note = _PRODUCT_NOTE_TILES if tiles else _PRODUCT_NOTE_GENERAL
+    for key, (i, general, tile) in _LINE_VERSIONS.items():
+        S.REGISTRY[key].children[i] = tile if tiles else general

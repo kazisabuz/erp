@@ -161,6 +161,7 @@ SETUP = [
     ], ""),
     ("3. Products", [
         ("Product Group", "url:engine:screen_grid|pos_product_group", ""),
+        ("Brand", "url:engine:screen_grid|pos_brand", ""),
         ("Product Entry", "url:engine:screen_list|pos_product", "FRM_PROD_INFO"),
     ], ""),
     ("4. Suppliers", [
@@ -183,6 +184,7 @@ ADMINISTRATION = [
         ("Roles & Rights", "url:rights_roles", ""),
     ]),
     ("Settings", "fas fa-cog", [
+        ("Application Settings", "url:app_settings", ""),
         ("Company & Accounts Settings", "url:accounts_settings", ""),
         ("Sales & Print Settings", "url:pos:sales_settings", ""),
         ("Login Page", "url:login_setting", ""),

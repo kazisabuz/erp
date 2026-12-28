@@ -7,6 +7,7 @@ $(function () {
   var D = {% emi_defaults_json %};
   var saleTotal = {% if obj %}{{ obj.net_amount|default:0|stringformat:".2f" }}{% else %}0{% endif %};
   var saleDown = {% if obj %}{{ obj.total_pay|default:0|stringformat:".2f" }}{% else %}0{% endif %};
+  var saleReturned = {% if obj %}{% emi_returned obj %}{% else %}0{% endif %};   // sales returns against this sale
   var BN = '০১২৩৪৫৬৭৮৯';
   var num = function (el) {
     var s = String($(el).val() || '').replace(/[০-৯]/g, function (c) { return BN.indexOf(c); }).replace(/[^0-9.\-]/g, '');
@@ -22,11 +23,18 @@ $(function () {
       lines.find('tbody tr.s-row').each(function () {
         var r = $(this);
         if (r.find('input[name$="-DELETE"]').is(':checked')) return;
-        total += num(r.find('.f-quantity')) * num(r.find('.f-rate')) * (1 - num(r.find('.f-discount_rate')) / 100);
+        var disc = 1 - num(r.find('.f-discount_rate')) / 100;
+        if (r.find('.f-ctn').length) {          // Tiles: (ctn x pcs per ctn + pcs) x sft per pc x rate per sft
+          var pcs = num(r.find('.f-ctn')) * num(r.find('.f-pcs_per_ctn')) + num(r.find('.f-pcs')), spp = num(r.find('.f-sft_per_pc'));
+          var base = spp > 0 ? Math.round(pcs * spp * 100) / 100 : pcs;
+          total += base * num(r.find('.f-sft_rate')) * disc;
+        } else {
+          total += num(r.find('.f-quantity')) * num(r.find('.f-rate')) * disc;
+        }
       });
     }
     var down = $('#id_total_pay').length ? num($('#id_total_pay')) : saleDown;
-    return Math.max(total - down, 0);
+    return Math.max(total - down - saleReturned, 0);
   }
   function rows() {
     return plan.find('tbody tr.s-row').filter(function () { return !$(this).find('input[name$="-DELETE"]').is(':checked'); });
