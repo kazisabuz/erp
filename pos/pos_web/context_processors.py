@@ -80,7 +80,10 @@ def _mark_active(tree, request):
                 return trail + [it]
         return None
 
-    hit = find(tree, lambda it: it.get("url") == path, [])
+    full = request.get_full_path()           # pages opened with ?type=... (Cash Transaction / Supplier Bill Payment)
+    hit = find(tree, lambda it: it.get("url") == full, []) if full != path else None
+    if hit is None:
+        hit = find(tree, lambda it: it.get("url") == path, [])
     if hit is None and key:
         hit = find(tree, lambda it: it.get("key") == key, [])
     if not hit:

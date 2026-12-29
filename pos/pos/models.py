@@ -24,7 +24,8 @@ voucher_batch / voucher_date: the accounts voucher the record was posted with (p
 from django.db import models
 
 TRAN_TYPES = [("AP", "Application"), ("SL", "Sales"), ("PH", "Purchase"), ("RT", "Sales Return"), ("DM", "Damage"),
-              ("PR", "Purchase Return"), ("TO", "Stock Transfer Out"), ("TI", "Stock Transfer In")]
+              ("PR", "Purchase Return"), ("TO", "Stock Transfer Out"), ("TI", "Stock Transfer In"),
+              ("OS", "Opening Stock")]
 SALES_TYPES = [("EMI", "EMI"), ("NOR", "Normal (cash)")]
 PAYMENT_TYPES = [("C", "Cash"), ("D", "Deposit")]          # the first two payment types (PaymentType table)
 PAYMENT_KINDS = [("C", "Cash"), ("M", "Mobile money"), ("R", "Card"), ("B", "Bank"), ("D", "Customer deposit")]

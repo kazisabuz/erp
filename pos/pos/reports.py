@@ -125,7 +125,7 @@ def product_stock(p):
     rows = []
     for pr in prods:
         mv = period.get(pr.pk, {})
-        op = opening.get(pr.pk, Decimal(0))
+        op = opening.get(pr.pk, Decimal(0)) + mv.get("OS", 0)       # opening stock brought in counts as opening
         if not op and not mv and p.get("hide_empty", True):
             continue
         close = op + mv.get("PH", 0) + mv.get("RT", 0) + mv.get("TI", 0) - mv.get("SL", 0) - mv.get("DM", 0) \
@@ -550,6 +550,84 @@ def product_profit(p):
 
 NO_CENTER = {"book_stock", "book_purchase"}     # head office books: not per branch
 
+def customer_due(p):
+    """Customer Due Report, one flat table: Customer Name | Invoice No | Product | Qty | Price | Disc % | Discount |
+    Total Price (line, after discount) |
+    Invoice Total | Total Paid | Total Due. The customer name is on the customer's first line, the invoice no and
+    its total / paid / due on the invoice's first line; a total line per customer and for the report.
+    Show: all invoices (default) or only invoices with something due. As on a date (sales, payments, returns
+    up to then). The walk-in customer (always paid in full) is left out.
+      invoice total = sale amount after discount - sales returned (less cash refunded)
+      paid          = paid at sale + installments / dues received;   due = invoice total - paid"""
+    from django.db.models import F
+    upto = p.get("date") or datetime.date.today()
+    only_due = p.get("show") == "DUE"
+    sales = _c(M.Invoice.objects.filter(tran_type="SL", invoice_date__lte=upto, customer__isnull=False), p) \
+        .exclude(customer_id="C000000").select_related("customer").order_by("invoice_date", "invoice_no")
+    if p.get("customer"):
+        sales = sales.filter(customer_id=p["customer"])
+    if p.get("stype") == "EMI":
+        sales = sales.filter(sales_type="EMI")
+    elif p.get("stype") == "NOR":
+        sales = sales.exclude(sales_type="EMI")
+    sales = list(sales)
+    ids = [s.pk for s in sales]
+    lines_of = {}
+    for ln in M.InvoiceLine.objects.filter(invoice_id__in=ids).select_related("product").order_by("id"):
+        lines_of.setdefault(ln.invoice_id, []).append(ln)
+    recv = dict(M.EmiReceive.objects.filter(invoice_id__in=ids, entry_date__lte=upto).values_list("invoice_id")
+                .annotate(s=Sum("amount")).values_list("invoice_id", "s"))
+    rets = dict(M.Invoice.objects.filter(tran_type="RT", invoice_date__lte=upto, reference_no__in=[s.invoice_no for s in sales])
+                .values_list("reference_no").annotate(s=Sum(F("net_amount") - F("total_pay"))).values_list("reference_no", "s"))
+    clients = {}
+    for s in sales:
+        ret = _d(rets.get(s.invoice_no))
+        value = _d(s.net_amount) - ret
+        paid = _d(s.total_pay) + _d(recv.get(s.pk))
+        due = value - paid
+        if only_due and due <= Decimal("0.005"):
+            continue
+        clients.setdefault(s.customer_id, (s.customer, []))[1].append((s, ret, value, paid, due))
+    order = sorted(clients.items(), key=lambda kv: (-sum(x[4] for x in kv[1][1]), kv[1][0].client_name))
+    rows, invs = [], []
+    for n, (cid, (c, inv)) in enumerate(order, start=1):
+        first_of_client = True
+        for s, ret, value, paid, due in inv:
+            lines = [(f"{ln.product.product_name}" + (f" {ln.product.model_no}" if ln.product.model_no and ln.product.model_no not in ln.product.product_name else ""),
+                      ln.quantity, ln.rate, _d(ln.discount_rate) or None,
+                      _d(ln.total_discount) or (_d(ln.total_price) - _d(ln.net_price)) or None, ln.net_price)
+                     for ln in lines_of.get(s.pk, [])]
+            disc = sum(_d(x[5]) for x in lines) - _d(s.net_amount)
+            if disc > Decimal("0.005"):                   # a discount on the whole invoice (besides the line discounts)
+                lines.append(("Less invoice discount", None, None, None, disc, -disc))
+            if ret:
+                lines.append(("Less returned", None, None, None, None, -ret))
+            lines = lines or [("-", None, None, None, None, None)]
+            for j, (prod, q, price, dpct, damt, tot) in enumerate(lines):
+                row = {"rowtype": "line", "no": n if first_of_client else "",
+                       "customer": f"{c.client_name} ({cid})" if first_of_client else "",
+                       "invoice": f"{s.invoice_no} · {s.invoice_date:%d-%m-%Y}" + (" · EMI" if s.sales_type == "EMI" else "") if j == 0 else "",
+                       "product": prod, "qty": q, "price": price, "dpct": dpct, "disc": damt, "total": tot}
+                if j == 0:
+                    row.update({"inv_total": value, "paid": paid, "due": due})
+                rows.append(row)
+                first_of_client = False
+            invs.append({"inv_total": value, "paid": paid, "due": due})
+        cdue = sum(x[4] for x in inv)
+        rows.append({"rowtype": "sub", "no": "", "customer": f"Total of {c.client_name}"
+                     + (" (paid more than owed: refund / advance)" if cdue < 0 else ""),
+                     "invoice": f"{len(inv)} invoice{'s' if len(inv) > 1 else ''}",
+                     "inv_total": sum(x[2] for x in inv), "paid": sum(x[3] for x in inv), "due": sum(x[4] for x in inv)})
+    cols = [("customer", "Customer Name", "text"), ("invoice", "Invoice No", "text"), ("product", "Product", "wrap"),
+            ("qty", "Qty", "num"), ("price", "Price", "num"), ("dpct", "Disc %", "num"), ("disc", "Discount", "num"),
+            ("total", "Total Price", "num"),
+            ("inv_total", "Invoice Total", "num"), ("paid", "Total Paid", "num"), ("due", "Total Due", "num")]
+    return {"columns": cols, "rows": rows, "totals": _totals(invs, ["inv_total", "paid", "due"]),
+            "note": f"{len(order)} customer{'s' if len(order) != 1 else ''}, {len(invs)} invoice{'s' if len(invs) != 1 else ''}"
+                    f"{' with due' if only_due else ''} as on {upto:%d-%m-%Y}"
+                    + ("" if p.get("center") else " · all branches") }
+
+
 REPORTS = OrderedDict([
     ("product_stock", {"title": "Product Stock Report", "oracle": "FRM_PARA_STOCKDTL / RPT_PRODUCT_STOCK",
                        "params": [P_FROM, P_TO, P_GROUP, P_BRAND, P_PRODUCT], "fn": product_stock, "landscape": True}),
@@ -572,6 +650,10 @@ REPORTS = OrderedDict([
     ("product_profit", {"title": "Product Profit / Loss", "oracle": "",
                         "params": [P_FROM, P_TO, P_GROUP, P_PRODUCT, ("method", "Costing method", "method")],
                         "fn": product_profit, "landscape": True}),
+    ("customer_due", {"title": "Customer Due Report", "oracle": "",
+                      "params": [("date", "As on Date", "date"), P_CUSTOMER, ("stype", "Sale Type", "stype"),
+                                 ("show", "Show", "dueshow")],
+                      "fn": customer_due, "paper": "legal"}),       # prints on Legal paper
     ("customer_statement", {"title": "Customer Account Statement", "oracle": "", "params": [P_CUSTOMER, P_FROM, P_TO],
                             "fn": customer_statement}),
     ("supplier_statement", {"title": "Supplier Account Statement", "oracle": "", "params": [P_SUPPLIER, P_FROM, P_TO],
@@ -628,6 +710,10 @@ def choices(kind):
         return [(c.center_code, str(c)) for c in M.Center.objects.all()]
     if kind == "book":
         return [(str(b.pk), str(b)) for b in M.Book.objects.all()]
+    if kind == "dueshow":
+        return [("DUE", "Only invoices with due")]
+    if kind == "stype":
+        return [("NOR", "Cash sale (due)"), ("EMI", "EMI sale")]
     if kind == "method":
         from . import sales_settings as SS
         return SS.COST_METHODS

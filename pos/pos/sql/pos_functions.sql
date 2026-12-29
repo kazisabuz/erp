@@ -190,7 +190,7 @@ RETURNS NUMERIC
 LANGUAGE sql STABLE AS $$
   SELECT ROUND(COALESCE(NULLIF(pl.net_price, 0) / NULLIF(pl.quantity, 0), pl.rate), 2)
     FROM pos_invoice_line pl JOIN pos_invoice pi ON pi.id = pl.invoice_id
-   WHERE pi.tran_type = 'PH' AND pl.product_id = p_product AND TRIM(COALESCE(p_serial, '')) <> ''
+   WHERE pi.tran_type IN ('PH', 'OS') AND pl.product_id = p_product AND TRIM(COALESCE(p_serial, '')) <> ''
      AND UPPER(TRIM(p_serial)) = ANY (SELECT UPPER(TRIM(s)) FROM unnest(string_to_array(pl.serial_no, ',')) s)
    ORDER BY pi.invoice_date DESC, pl.id DESC
    LIMIT 1;
@@ -213,11 +213,11 @@ BEGIN
     SELECT l.product_id AS pid, iv.center_code AS cc, iv.tran_type AS tt, iv.invoice_date AS d, l.quantity AS q,
            l.net_price AS np, l.cost_rate AS cr, l.rate AS rt, pr.purchase_price AS pp, l.serial_no AS sn
       FROM pos_invoice_line l JOIN pos_invoice iv ON iv.id = l.invoice_id JOIN pos_product pr ON pr.id = l.product_id
-     WHERE iv.tran_type IN ('PH', 'TI', 'RT', 'SL', 'DM', 'PR', 'TO') AND l.quantity > 0
+     WHERE iv.tran_type IN ('OS', 'PH', 'TI', 'RT', 'SL', 'DM', 'PR', 'TO') AND l.quantity > 0
        AND (p_to IS NULL OR iv.invoice_date <= p_to) AND (p_center IS NULL OR iv.center_code = p_center)
        AND (p_product IS NULL OR l.product_id = p_product)
      ORDER BY l.product_id, iv.center_code, iv.invoice_date,
-              CASE WHEN iv.tran_type IN ('PH', 'TI', 'RT') THEN 0 ELSE 1 END, iv.id, l.id
+              CASE WHEN iv.tran_type IN ('OS', 'PH', 'TI', 'RT') THEN 0 ELSE 1 END, iv.id, l.id
   LOOP
     IF cur_p IS DISTINCT FROM r.pid OR cur_c IS DISTINCT FROM r.cc THEN
       IF cur_p IS NOT NULL AND (act OR aq <> 0) THEN
@@ -230,9 +230,9 @@ BEGIN
       s_q := 0; s_v := 0; s_c := 0; r_q := 0; r_v := 0; r_c := 0; d_q := 0; d_c := 0; act := FALSE;
     END IF;
     inp := p_from IS NULL OR r.d >= p_from;
-    IF r.tt IN ('PH', 'TI', 'RT') THEN                                  -- stock in
-      unit := CASE r.tt WHEN 'PH' THEN COALESCE(NULLIF(r.np, 0) / r.q, r.rt)
-                        WHEN 'TI' THEN COALESCE(NULLIF(r.cr, 0), r.pp)
+    IF r.tt IN ('OS', 'PH', 'TI', 'RT') THEN                                  -- stock in
+      unit := CASE WHEN r.tt IN ('PH', 'OS') THEN COALESCE(NULLIF(r.np, 0) / r.q, r.rt)
+                        WHEN r.tt = 'TI' THEN COALESCE(NULLIF(r.cr, 0), r.pp)
                         ELSE COALESCE(last_cost, NULLIF(r.cr, 0), r.pp) END;
       IF p_method = 'AVG' THEN
         aq := aq + r.q; av := av + r.q * unit;
@@ -331,13 +331,13 @@ BEGIN
     SELECT iv.tran_type AS tt, l.quantity AS q, l.net_price AS np, l.cost_rate AS cr, l.rate AS rt, l.serial_no AS sn
       FROM pos_invoice_line l JOIN pos_invoice iv ON iv.id = l.invoice_id
      WHERE l.product_id = p_product AND iv.center_code = p_center AND iv.invoice_date <= p_date AND l.quantity > 0
-       AND iv.tran_type IN ('PH', 'TI', 'RT', 'SL', 'DM', 'PR', 'TO')
+       AND iv.tran_type IN ('OS', 'PH', 'TI', 'RT', 'SL', 'DM', 'PR', 'TO')
        AND (p_exclude_invoice IS NULL OR iv.id <> p_exclude_invoice)
-     ORDER BY iv.invoice_date, CASE WHEN iv.tran_type IN ('PH', 'TI', 'RT') THEN 0 ELSE 1 END, iv.id, l.id
+     ORDER BY iv.invoice_date, CASE WHEN iv.tran_type IN ('OS', 'PH', 'TI', 'RT') THEN 0 ELSE 1 END, iv.id, l.id
   LOOP
-    IF r.tt IN ('PH', 'TI', 'RT') THEN
-      unit := CASE r.tt WHEN 'PH' THEN COALESCE(NULLIF(r.np, 0) / r.q, r.rt)
-                        WHEN 'TI' THEN COALESCE(NULLIF(r.cr, 0), pp) ELSE COALESCE(last_cost, NULLIF(r.cr, 0), pp) END;
+    IF r.tt IN ('OS', 'PH', 'TI', 'RT') THEN
+      unit := CASE WHEN r.tt IN ('PH', 'OS') THEN COALESCE(NULLIF(r.np, 0) / r.q, r.rt)
+                        WHEN r.tt = 'TI' THEN COALESCE(NULLIF(r.cr, 0), pp) ELSE COALESCE(last_cost, NULLIF(r.cr, 0), pp) END;
       lq := lq || r.q; lr := lr || unit; aq := aq + r.q; av := av + r.q * unit;
     ELSE
       IF p_method = 'AVG' THEN

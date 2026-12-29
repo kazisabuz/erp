@@ -1,12 +1,13 @@
 """Stock, worked out from the invoices as Oracle FUN_PRODUCT_STOCK / FUN_BOOK_STOCK did:
-products: purchase (PH) + sales return (RT) - sales (SL) - damage (DM) - purchase return (PR)   (applications AP do not count)
+products: opening stock (OS) + purchase (PH) + sales return (RT) - sales (SL) - damage (DM) - purchase return (PR)
+          (applications AP do not count)
 books:    purchase (PH) - issue (IS) - damage (DM)
 """
 from decimal import Decimal
 
 from django.db.models import Case, DecimalField, F, IntegerField, Sum, When
 
-SIGN = {"PH": 1, "RT": 1, "SL": -1, "DM": -1, "PR": -1, "TI": 1, "TO": -1}
+SIGN = {"OS": 1, "PH": 1, "RT": 1, "SL": -1, "DM": -1, "PR": -1, "TI": 1, "TO": -1}
 BOOK_SIGN = {"PH": 1, "IS": -1, "DM": -1}
 
 

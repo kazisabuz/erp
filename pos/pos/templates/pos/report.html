@@ -6,9 +6,15 @@
   .rp-table td, .rp-table th { padding: 4px 8px; font-size: .85rem; white-space: nowrap; }
   .rp-table td.num, .rp-table th.num { text-align: right; }
   .rp-table tfoot td { font-weight: 600; border-top: 2px solid #999; }
+  .rp-table td.wrap { white-space: normal; min-width: 220px; max-width: 420px; font-size: .8rem; color: #374151; }
+  .rp-table tr.rp-head td { background: #ECFDF5; color: #064E3B; font-weight: 700; padding-top: 8px; }
+  .rp-table tr.rp-isub td { font-weight: 600; background: #F8FAFC; border-top: 1px dashed #CBD2D9; }
+  .rp-table tr.rp-isub td.num:last-child { color: #B91C1C; }
+  .rp-table tr.rp-sub td { font-weight: 700; border-top: 2px solid #64748B; background: #F1F5F9; }
+  .rp-table tr.rp-sub td.num:last-child { color: #B91C1C; }
   .rp-head { display: none; }
   @media print {
-    @page { size: A4 {% if spec.landscape %}landscape{% else %}portrait{% endif %}; margin: 10mm; }
+    @page { size: {{ spec.paper|default:"A4" }} {% if spec.landscape %}landscape{% else %}portrait{% endif %}; margin: 10mm; }
     .app-header, .app-aside, .rp-noprint, .app-footer, .hx-head { display: none !important; }
     .app-main, .wrapper, .page, .page-inner { margin: 0 !important; padding: 0 !important; }
     .rp-head { display: block; text-align: center; margin-bottom: 8px; }
@@ -19,7 +25,7 @@
 {% block content %}
 <div class="hx">
   <header class="hx-head"><div class="hx-ttl"><h1 class="hx-title">{{ spec.title }}</h1>
-    <div class="hx-crumb">POS &rsaquo; Reports &rsaquo; {{ spec.title }} <span class="hx-muted">(Oracle {{ spec.oracle }})</span></div></div>
+    <div class="hx-crumb">POS &rsaquo; Reports &rsaquo; {{ spec.title }}</div></div>
     {% if result %}<div class="hx-actions rp-noprint"><button type="button" class="btn btn-light" onclick="window.print()"><i class="fas fa-print mr-1"></i>Print</button></div>{% endif %}
   </header>
   <section class="hx-card mb-3 rp-noprint">

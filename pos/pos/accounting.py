@@ -10,6 +10,7 @@ Ledgers (Administration > Settings > Accounts Settings > POS ledgers, AppSetting
 Customers and suppliers are posted to their party accounts (Accounts > Party Accounts), opened by themselves.
 
 Vouchers (D = debit, C = credit):
+  Opening stock OS D inventory          C opening stock balance (capital)        (Data Import)
   Purchase PH      D inventory          C supplier account     (+ paid now: D supplier, C cash)
   Sale SL          D customer account   C sales                (+ cost: D cogs, C inventory)
                    paid now in cash:    D cash, C customer      paid from deposit: D deposit, C customer
@@ -40,6 +41,8 @@ GL_FIELDS = [
     ("POS_GL_PENALTY", "Installment penalty (income)", "39000001", ("39000000", "Others Income", "income")),
     ("POS_GL_SALARY", "Salary expense", "42000009", ("42000000", "Salary Exp.", "expense")),
     ("POS_GL_SALARY_ADVANCE", "Salary advance (asset)", "11500002", ("11500000", "Salary Advance", "asset")),
+    # opening stock brought in (Data Import): set it to your capital / owner's equity ledger if you keep one
+    ("POS_GL_OPENING", "Opening stock balance (capital)", "22000011", ("22000000", "Opening Stock Balance", "liability")),
 ]
 # payment types made by setup_pos_accounts: (code, name, kind, ledger, (parent, ledger name) when missing,
 # needs ref, ref label, colour, sort)
@@ -258,7 +261,10 @@ def invoice_legs(request, inv):
     pay = _d(inv.total_pay)
     no = inv.invoice_no
     legs = []
-    if inv.tran_type == "PH":
+    if inv.tran_type == "OS":                 # opening stock (Data Import): stock in hand against the opening balance
+        legs += [("gl", g["inventory"], "D", net, f"Opening stock {no}"),
+                 ("gl", g["opening"] or g["inventory"], "C", net, f"Opening stock {no}")]
+    elif inv.tran_type == "PH":
         sup = party_account(request, "supplier", inv.supplier_id)
         legs += [("gl", g["inventory"], "D", net, f"Purchase {no}"), ("ac", sup, "C", net, f"Purchase {no}")]
         if pay:
@@ -309,7 +315,7 @@ def invoice_legs(request, inv):
 def post_invoice(request, inv):
     if inv.tran_type == "AP":
         return None
-    names = dict([("PH", "Purchase"), ("SL", "Sale"), ("RT", "Sales return"), ("DM", "Damage"), ("PR", "Purchase return"),
+    names = dict([("OS", "Opening stock"), ("PH", "Purchase"), ("SL", "Sale"), ("RT", "Sales return"), ("DM", "Damage"), ("PR", "Purchase return"),
                   ("TO", "Stock transfer out"), ("TI", "Stock transfer in")])
     who = inv.customer.client_name if inv.customer_id else (inv.supplier_id and f"supplier {inv.supplier_id}") or ""
     return repost(request, inv, inv.invoice_date, f"{names[inv.tran_type]} {inv.invoice_no} {who}".strip(),

@@ -1216,6 +1216,44 @@ register(
 
 # --------------------------------------------------------------------------- transaction entry (GEN / BIL / DEP)
 
+def _purchase_due(inv, exclude=None):
+    """what is still owed on a purchase: bill - paid at purchase - bills paid since - purchases returned"""
+    paid_now = dec(inv.total_pay)
+    later = ST.bills_paid(inv.pk, exclude=exclude)
+    ret = ST.purchase_returned(inv.invoice_no)
+    return dec(inv.net_amount) - paid_now - later - ret, paid_now, later, ret
+
+
+def _supplier_names():
+    from hr.models import Supplier
+    return {str(i): n for i, n in Supplier.objects.values_list("st_supplier_id", "supp_name")}
+
+
+def _bill_purchases(form):
+    """Supplier Bill Payment: the purchases with something still owed (and the one already on the record), each
+    labelled with its supplier and due; shown only while Tran Type is Purchase Bill"""
+    from django.db.models import Q
+    from core import branch as B
+    cur = getattr(form.instance, "purchase_id", None)
+    qs = B.scope(M.Invoice.objects.filter(tran_type="PH")).filter(Q(total_due__gt=0) | Q(pk=cur)) \
+        .order_by("-invoice_date", "-invoice_no")
+    sup = _supplier_names()
+    form.fields["purchase"].label_from_instance = lambda i: (
+        f"{i.invoice_no}  {i.invoice_date:%d-%m-%Y}  {sup.get(i.supplier_id, i.supplier_id) or ''}  due {i.total_due:,.2f}")
+    return qs, {str(pk): "BIL" for pk in qs.values_list("pk", flat=True)}
+
+
+def _bill_purchase_fill(value, request):
+    """picking the purchase shows its due (bill - paid at purchase - bills paid - returned)"""
+    inv = M.Invoice.objects.filter(pk=value, tran_type="PH").first() if str(value).isdigit() else None
+    if inv is None:
+        return {}
+    due = _purchase_due(inv)[0]
+    if due <= 0:
+        return {"error": f"{inv.invoice_no}: nothing due (fully paid)."}
+    return {"info": f"Due: {due:,.2f}", "alert": True}
+
+
 def _cash_clean(form, sets, obj):
     cd = form.cleaned_data
     t = cd.get("tran_type")
@@ -1234,10 +1272,12 @@ def _cash_clean(form, sets, obj):
         elif dec(cd.get("amount")) <= 0:
             errs.append("Give the amount paid.")
         else:
-            due = dec(inv.net_amount) - dec(inv.total_pay) - ST.bills_paid(inv.pk, exclude=obj.pk if obj else None) \
-                - ST.purchase_returned(inv.invoice_no)
-            if dec(cd["amount"]) > due:
-                errs.append(f"Amount is more than the due {due:,.2f} of purchase {inv.invoice_no}.")
+            due = _purchase_due(inv, exclude=obj.pk if obj else None)[0]
+            if due <= 0:
+                errs.append(f"Purchase {inv.invoice_no} has nothing due: it is fully paid.")
+            elif dec(cd["amount"]) > due:
+                errs.append(f"Amount {dec(cd['amount']):,.2f} is more than the due {due:,.2f} of purchase {inv.invoice_no}: "
+                            f"a supplier bill can not be over-paid.")
     elif t == "DEP":
         c = cd.get("customer")
         if not c:
@@ -1290,12 +1330,14 @@ register(Screen(
         lov={"gl_code": "gl"}, choices={"receive_payment": [("R", "Receive"), ("P", "Payment")]},
         defaults={"receive_payment": "P"}, totals=["amount"])],
     clean=_cash_clean, after_save=_cash_after_save, after_delete=_cash_after_delete, delete_children=True,
+    fill={"purchase": _bill_purchase_fill}, follow={"purchase": ("tran_type", _bill_purchases)},
     readonly=[("Accounts voucher", lambda o: f"{o.voucher_batch} ({o.voucher_date:%d-%m-%Y})" if o.voucher_batch else "-")],
     list_columns=[("No", "tran_no"), ("Date", "tran_date"), ("Type", lambda o: o.get_tran_type_display()),
                   ("Narration", "narration"), ("Amount", lambda o: o.amount if o.tran_type != "GEN" else
                                                 sum(dec(x.amount) for x in o.lines.all()))],
     search=["narration__icontains", "customer__client_name__icontains", "purchase__invoice_no__icontains"],
     order=["-tran_date", "-tran_no"], icon="fas fa-exchange-alt", group=POS, blank_open=True,
+    script="pos/_cash_tran_js.html",
     note="General: receipts / payments on ledgers (cash). Purchase Bill: pay a supplier's due bill. "
          "Deposit Closure: pay a client's deposit back.",
 ))

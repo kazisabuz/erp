@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Data Import (Excel){% endblock %}
+{% block extra_css %}{% include "engine/_modern_css.html" %}{% include "engine/_hrm_css.html" %}
+<style>
+  .di-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .75rem; }
+  .di-n { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; background: #047857; color: #fff; font-weight: 700; align-items: center; justify-content: center; margin-right: 8px; }
+  .di-stat { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px; }
+  .di-stat span { border-radius: 8px; padding: 8px 14px; font-weight: 600; background: #F1F5F9; }
+  .di-stat .ok { background: #ECFDF5; color: #047857; } .di-stat .up { background: #EFF6FF; color: #1D4ED8; }
+  .di-stat .bad { background: #FEF2F2; color: #B91C1C; } .di-stat .skip { background: #F8FAFC; color: #52606D; }
+  .di-tbl { max-height: 420px; overflow: auto; border: 1px solid var(--hx-row); border-radius: 8px; }
+  .di-tbl table { margin: 0; font-size: 13.5px; } .di-tbl th { position: sticky; top: 0; background: #D1FAE5; color: #064E3B; z-index: 1; }
+  .b-new { color: #047857; font-weight: 700; } .b-update { color: #1D4ED8; font-weight: 700; } .b-skip { color: #52606D; }
+  .b-error { color: #B91C1C; font-weight: 700; } .b-ok { color: #047857; font-weight: 700; }
+  tr.r-error td { background: #FEF2F2; }
+  .di-cols { font-size: 13px; columns: 2; column-gap: 24px; margin: 0; padding-left: 18px; }
+</style>{% endblock %}
+{% block content %}
+<div class="hx">
+  <header class="hx-head">
+    <div class="hx-ttl"><h1 class="hx-title">Data Import (Excel)</h1>
+      <div class="hx-crumb">Administration › Setup › 7. Data Import: a client's products and opening stock from one Excel file.</div></div>
+  </header>
+  {% if messages %}{% for m in messages %}<div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags|default:'info' }}{% endif %} py-2">{{ m }}</div>{% endfor %}{% endif %}
+
+  <div class="di-steps">
+    <section class="hx-card"><h2><span class="di-n">1</span>Download the template</h2><div class="hx-card-b">
+      <p class="mb-2">One Excel file with three sheets: <b>Instructions</b> (English &amp; Bangla), <b>Products</b> and <b>Opening Stock</b>.
+        Orange headings are required; hover a heading in Excel for help.</p>
+      <a class="btn btn-success" href="{% url 'pos:data_import_template' %}"><i class="fas fa-file-excel mr-1"></i>Download template (.xlsx)</a>
+      <details class="mt-3"><summary class="small">Columns</summary>
+        <div class="small mt-2"><b>Products</b></div>
+        <ul class="di-cols">{% for k, label, req, note in product_cols %}<li>{{ label }}{% if req %} <b>*</b>{% endif %}</li>{% endfor %}</ul>
+        <div class="small mt-2"><b>Opening Stock</b></div>
+        <ul class="di-cols">{% for k, label, req, note in stock_cols %}<li>{{ label }}{% if req %} <b>*</b>{% endif %}</li>{% endfor %}</ul>
+        {% if tiles %}<p class="small text-muted mt-2 mb-0">Shop type is Tiles: the template has the size, carton and per-sft columns.</p>{% endif %}
+      </details>
+    </div></section>
+
+    <section class="hx-card"><h2><span class="di-n">2</span>Upload and check</h2><div class="hx-card-b">
+      {% if can_edit %}
+      <form method="post" enctype="multipart/form-data">{% csrf_token %}
+        <div class="form-group mb-2"><label for="di-file" class="mb-1">Filled Excel file</label>
+          <input type="file" id="di-file" name="file" accept=".xlsx,.xlsm" class="form-control" required></div>
+        <div class="form-group mb-2"><label for="di-date" class="mb-1">Opening stock date</label>
+          <input type="date" id="di-date" name="date" value="{{ date|default:today }}" class="form-control" style="max-width:200px"></div>
+        <div class="custom-control custom-checkbox mb-3"><input type="checkbox" class="custom-control-input" id="di-up" name="update" value="1"{% if update %} checked{% endif %}>
+          <label class="custom-control-label" for="di-up">Update existing products (same Product Code or Barcode)</label></div>
+        <button type="submit" class="btn btn-primary"><i class="fas fa-search mr-1"></i>Upload and check</button>
+        <div class="small text-muted mt-2">Nothing is saved yet: every row is checked and shown first.</div>
+      </form>
+      {% else %}<p class="text-muted mb-0">You can download the template; importing needs the Edit right on Data Import.</p>{% endif %}
+    </div></section>
+  </div>
+
+  {% if check %}
+  <section class="hx-card mt-3"><h2><span class="di-n">3</span>Check: {{ file }}</h2><div class="hx-card-b">
+    <div class="di-stat">
+      <span class="ok">{{ check.counts.new }} new product{{ check.counts.new|pluralize }}</span>
+      <span class="up">{{ check.counts.update }} to update</span>
+      <span class="skip">{{ check.counts.skip }} already in the POS (kept)</span>
+      <span class="bad">{{ check.counts.error }} product row{{ check.counts.error|pluralize }} with errors</span>
+      <span class="ok">{{ check.stock|length }} opening stock row{{ check.stock|length|pluralize }}{% for br, n in check.branches.items %}{% if forloop.first %} ({% endif %}branch {{ br }}: {{ n }}{% if forloop.last %}){% else %}, {% endif %}{% endfor %}</span>
+      <span class="bad">{{ check.stock_errors }} stock row{{ check.stock_errors|pluralize }} with errors</span>
+    </div>
+    {% if check.new_groups or check.new_brands %}<p class="mb-2 small">Will be made:
+      {% if check.new_groups %}groups <b>{{ check.new_groups|join:", " }}</b>{% endif %}{% if check.new_groups and check.new_brands %}; {% endif %}
+      {% if check.new_brands %}brands <b>{{ check.new_brands|join:", " }}</b>{% endif %}</p>{% endif %}
+
+    {% if check.products %}<h3 class="h6 mt-3">Products sheet</h3>
+    <div class="di-tbl"><table class="table table-sm"><thead><tr><th>Row</th><th>Status</th><th>Code</th><th>Barcode</th><th>Product</th><th>Group</th><th>Brand</th>
+      <th class="text-right">Purchase</th><th class="text-right">Sales</th><th>Message</th></tr></thead><tbody>
+      {% for r in check.products %}<tr class="{% if r.status == 'error' %}r-error{% endif %}"><td>{{ r.row_no }}</td><td class="b-{{ r.status }}">{{ r.status|title }}</td>
+        <td>{{ r.code }}{% if not r.code and r.existing %}{{ r.existing }}{% endif %}</td><td>{{ r.barcode }}</td><td>{{ r.name }}</td><td>{{ r.group }}</td><td>{{ r.brand }}</td>
+        <td class="text-right">{{ r.show_buy }}</td><td class="text-right">{{ r.show_sell }}</td>
+        <td class="small">{{ r.errors|join:"; " }}{% if r.warn %} {{ r.warn|join:"; " }}{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>{% endif %}
+
+    {% if check.stock %}<h3 class="h6 mt-3">Opening Stock sheet</h3>
+    <div class="di-tbl"><table class="table table-sm"><thead><tr><th>Row</th><th>Status</th><th>Product</th><th>Branch</th><th class="text-right">Quantity</th>
+      <th class="text-right">Cost Rate</th><th>Message</th></tr></thead><tbody>
+      {% for r in check.stock %}<tr class="{% if r.status == 'error' %}r-error{% endif %}"><td>{{ r.row_no }}</td><td class="b-{{ r.status }}">{{ r.status|upper }}</td>
+        <td>{{ r.product }}</td><td>{{ r.branch_code }}</td><td class="text-right">{{ r.qty_pcs|default:"" }}</td><td class="text-right">{{ r.cost|default:"product price" }}</td>
+        <td class="small">{{ r.errors|join:"; " }}{% if r.warn %} {{ r.warn|join:"; " }}{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>{% endif %}
+
+    {% if check.counts.error or check.stock_errors %}
+      <div class="alert alert-danger mt-3 mb-0">Correct the rows in red in the Excel file and upload it again. Nothing is saved while a row has an error.</div>
+    {% else %}
+      <form method="post" action="{% url 'pos:data_import_run' %}" class="mt-3">{% csrf_token %}
+        {% if check.already %}<div class="alert alert-warning py-2">Opening stock was already brought in for
+          {% for br, nos in check.already.items %}branch {{ br }} ({{ nos|join:", " }}){% if not forloop.last %}, {% endif %}{% endfor %}.
+          <div class="custom-control custom-checkbox mt-1"><input type="checkbox" class="custom-control-input" id="di-again" name="again" value="1">
+            <label class="custom-control-label" for="di-again">Add to it (the stock is added again on top)</label></div></div>{% endif %}
+        <button type="submit" class="btn btn-success btn-lg"><i class="fas fa-file-import mr-1"></i>Import now</button>
+        <span class="small text-muted ml-2">Groups, brands and products are saved; the opening stock adds stock on {{ date }} and posts
+          Dr Stock in hand / Cr Opening stock balance for each branch. All in one go: an error saves nothing.</span>
+      </form>
+    {% endif %}
+  </div></section>
+  {% endif %}
+
+  <section class="hx-card mt-3"><h2>Opening stock brought in</h2><div class="hx-card-b">
+    {% if openings %}
+    <div class="di-tbl"><table class="table table-sm"><thead><tr><th>No</th><th>Date</th><th>Branch</th><th class="text-right">Lines</th>
+      <th class="text-right">Quantity</th><th class="text-right">Value</th><th>Voucher</th><th>From</th><th></th></tr></thead><tbody>
+      {% for o in openings %}<tr><td>{{ o.invoice_no }}</td><td>{{ o.invoice_date|date:"d-m-Y" }}</td><td>{{ o.center_code }}</td>
+        <td class="text-right">{{ o.lines.count }}</td><td class="text-right">{{ o.total_quantity|floatformat:-2 }}</td>
+        <td class="text-right">{{ o.net_amount|floatformat:2|intcomma }}</td><td>{{ o.voucher_batch|default:"-" }}</td><td class="small">{{ o.remarks }}</td>
+        <td>{% if can_edit %}<form method="post" action="{% url 'pos:data_import_delete' o.pk %}" onsubmit="return confirm('Delete {{ o.invoice_no }}? Its stock and its Accounts voucher are taken back.');">{% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete {{ o.invoice_no }}"><i class="fas fa-trash-alt"></i></button></form>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<p class="text-muted mb-0">None yet.</p>{% endif %}
+    <p class="small text-muted mt-2 mb-0">Opening stock counts in the stock (Product Stock Report: Opening), is the first FIFO / average cost of each
+      product for the profit report, and is not a purchase (no supplier, not in purchase reports).</p>
+  </div></section>
+</div>
+{% endblock %}

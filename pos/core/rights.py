@@ -24,7 +24,8 @@ PAGE_FAMILY = {
     "users": "users", "user_roles": "users", "user_new": "users",
     "rights_roles": "rights", "rights_role": "rights",
     "login_setting": "login_setting", "login_preview": "login_setting",
-    "accounts_settings": "accounts_settings", "party_accounts": "party_accounts", "app_settings": "app_settings",
+    "accounts_settings": "accounts_settings", "party_accounts": "party_accounts", "app_settings": "app_settings", "data_import": "data_import",
+    "data_import_template": "data_import", "data_import_run": "data_import", "data_import_delete": "data_import",
     "quick_sale": "quick_sale", "quick_find": "quick_sale", "quick_customers": "quick_sale", "quick_save": "quick_sale",
     "sales_list": "sales_list", "sales_settings": "sales_settings",
 }
@@ -107,7 +108,7 @@ def finance_key(url_name):
                ("page:finance-transaction-authlist", "edit")
     return None, None
 # which columns a key offers (others are shown greyed)
-PROCESS_PAGES = {"rights", "login_setting", "users", "accounts_settings", "app_settings"}
+PROCESS_PAGES = {"rights", "login_setting", "users", "accounts_settings", "app_settings", "data_import"}
 VIEW_ONLY_PAGES = set()
 SCREEN_URLS = {"screen_list", "screen_new", "screen_grid", "screen_edit", "screen_delete", "screen_action", "screen_fill", "screen_scan", "screen_line_fill"}
 

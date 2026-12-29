@@ -107,8 +107,9 @@ $(function () {
   $('#id_{{ f }}').on('change', function () {
     var val = $.trim($(this).val() || ''); if (!val) return;
     $.getJSON("{% url 'engine:screen_fill' s.key f %}", { v: val, company: $('#id_company_name').val() || '' }, function (d) {
-      $('#fill-info').removeClass('text-danger').text(d.info || '');
-      if (d.error) { $('#fill-info').addClass('text-danger').text(d.error); return; }
+      $('#fill-info').removeClass('text-danger font-weight-bold').addClass('text-muted').css('font-size', '').text(d.info || '');
+      if (d.error) { $('#fill-info').removeClass('text-muted').addClass('text-danger').text(d.error); return; }
+      if (d.alert) $('#fill-info').removeClass('text-muted').addClass('text-danger font-weight-bold').css('font-size', '15px');   // e.g. a supplier bill's due
       if (d.goto) { location.href = d.goto; return; }
       $.each(d.master || {}, function (name, v) { if (name !== '{{ f }}') setField($('#id_' + name), v); });
       $.each(d.children || {}, function (prefix, rows) {

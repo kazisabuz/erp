@@ -1,0 +1,23 @@
+<script>
+/* Transaction Entry: one page, three kinds (menu: Cash Transaction ?type=GEN, Supplier Bill Payment ?type=BIL,
+   Deposit Closure ?type=DEP). The heading follows the type, and only that type's fields are shown. */
+$(function () {
+  var TITLES = { GEN: 'Cash Transaction (income / expense)', BIL: 'Supplier Bill Payment', DEP: 'Deposit Closure' };
+  var FIELDS = { GEN: [], BIL: ['purchase', 'amount'], DEP: ['customer', 'amount'] };
+  var sel = $('#id_tran_type'), h1 = $('h1.hx-title').first();
+  if (!sel.length) return;
+  var title = h1.contents().filter(function () { return this.nodeType === 3; }).first();
+  function row(name) { return $('#id_' + name).closest('.hx-lr'); }
+  function apply() {
+    var t = sel.val() || 'GEN';
+    if (title.length) title[0].nodeValue = (TITLES[t] || 'Transaction Entry') + ' ';
+    document.title = (TITLES[t] || 'Transaction Entry') + ' | ' + document.title.split(' | ').slice(-1)[0];
+    ['purchase', 'customer', 'amount'].forEach(function (n) { row(n).toggle(FIELDS[t].indexOf(n) >= 0); });
+    // the ledger lines are only for General
+    var lines = $('#details');
+    if (lines.length) lines.toggle(t === 'GEN');
+  }
+  sel.on('change', apply);
+  apply();
+});
+</script>

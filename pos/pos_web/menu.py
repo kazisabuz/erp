@@ -34,6 +34,7 @@ SALES = [
         ("Product Sales Report", _r("product_sales"), "RPT_SALES"),
         ("Product Return Report", _r("product_return"), "RPT_RETURN"),
         ("Products Application Report", _r("product_application"), "RPT_APPLICATION"),
+        ("Customer Due Report", _r("customer_due"), ""),
         ("Customer Account Statement", _r("customer_statement"), ""),
         ("Customer Pass Book", _r("pass_book"), "RPT_CUST_PASBOOK"),
         ("Customer Installment Report", _r("customer_installment"), "RPT_INST_RCV"),
@@ -174,6 +175,9 @@ SETUP = [
     ], ""),
     ("6. Memo Books", [
         ("Book Entry", "url:engine:screen_grid|pos_book", "FRM_BOOK_INFO"),
+    ], ""),
+    ("7. Data Import", [
+        ("Products & Opening Stock (Excel)", "url:pos:data_import", ""),
     ], ""),
 ]
 
